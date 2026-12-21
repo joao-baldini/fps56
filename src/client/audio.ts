@@ -1,0 +1,66 @@
+import type { Vec3 } from '../shared/math.ts';
+import type { WeaponDef } from '../shared/weapons.ts';
+import type { StepSound } from '../shared/materials.ts';
+import { settings } from './settings.ts';
+
+/** Sons sintetizados na hora: cada efeito é um buffer gerado uma vez e tocado em 3D. */
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private out!: GainNode;
+  private bufs = new Map<string, AudioBuffer>();
+
+  unlock(): void {
+    if (this.ctx) { void this.ctx.resume(); return; }
+    try { this.ctx = new AudioContext(); } catch { return; }
+    const c = this.ctx.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 5; this.out = this.ctx.createGain(); this.out.connect(c).connect(this.ctx.destination); this.volume();
+  }
+  volume(): void { if (this.ctx) this.out.gain.value = settings.volume; }
+  listener(p: Vec3, f: Vec3): void {
+    const l = this.ctx?.listener; if (!l?.positionX) return;
+    l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z; l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z;
+  }
+  private make(key: string, dur: number, fn: (t: number, n: number) => number): AudioBuffer {
+    let b = this.bufs.get(key); if (b) return b;
+    const sr = this.ctx!.sampleRate, N = Math.floor(sr * dur); b = this.ctx!.createBuffer(1, N, sr); const d = b.getChannelData(0);
+    for (let i = 0; i < N; i++) d[i] = Math.tanh(fn(i / sr, Math.random() * 2 - 1)) * Math.min(1, (N - i) / 400);
+    this.bufs.set(key, b); return b;
+  }
+  private play(b: AudioBuffer, vol: number, at?: Vec3, o: { rate?: number; muffled?: boolean; ref?: number; delay?: number } = {}): void {
+    const c = this.ctx!, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = o.rate ?? 1; g.gain.value = vol; let n: AudioNode = s;
+    if (o.muffled) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; n = n.connect(f); }
+    n = n.connect(g);
+    if (at) { const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = o.ref ?? 4; p.rolloffFactor = 1.3; p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; n = n.connect(p); }
+    n.connect(this.out); s.start(c.currentTime + (o.delay ?? 0));
+  }
+  shot(w: WeaponDef, at?: Vec3, muffled = false): void {
+    if (!this.ctx) return;
+    const big = w.cls === 'sniper' ? 1 : w.cls === 'shotgun' ? 0.8 : w.cls === 'rifle' ? 0.45 : w.id === 'deagle' || w.id === 'delegado' ? 0.6 : 0.2, q = !!w.silenced; let lp = 0, l2 = 0;
+    const b = this.make('s' + w.id, q ? 0.28 : 0.5 + big * 0.7, (t, n) => {
+      const k = q ? 0.28 : 0.75; lp += (n - lp) * k; l2 += (n - l2) * 0.06;
+      return lp * Math.exp(-t * (q ? 34 : 26 - big * 12)) * (q ? 1.1 : 2.4) + l2 * Math.exp(-t * (q ? 22 : 9 - big * 4)) * (q ? 1.2 : 2.6) + Math.sin(2 * Math.PI * (60 + 110 * Math.exp(-t * 34)) * t) * Math.exp(-t * (16 - big * 7)) * (q ? 0.35 : 1.2);
+    });
+    this.play(b, (q ? 0.32 : 0.62) * (at ? 1.5 : 1), at, { rate: 0.97 + Math.random() * 0.06, muffled, ref: q ? 4 : 11 });
+  }
+  step(m: StepSound, at?: Vec3, muffled = false): void {
+    if (!this.ctx) return;
+    const [k, d, f] = { stone: [0.22, 60, 130], metal: [0.35, 36, 310], wood: [0.12, 42, 170], sand: [0.4, 30, 70], grass: [0.5, 28, 60] }[m]; let lp = 0;
+    const b = this.make('f' + m, 0.16, (t, n) => { lp += (n - lp) * k; return (lp * 1.1 + Math.sin(6.28 * f * t) * 0.5) * Math.exp(-t * d); });
+    this.play(b, at ? 0.95 : 0.24, at, { rate: 0.88 + Math.random() * 0.24, muffled, ref: 3.2 });
+  }
+  click(kind: 'mag' | 'bolt' | 'dry' | 'draw' | 'ui' | 'buy' | 'pin' | 'bounce', at?: Vec3, delay = 0): void {
+    if (!this.ctx) return;
+    const [f, d, v] = { mag: [520, 60, 0.3], bolt: [1500, 50, 0.32], dry: [2300, 110, 0.2], draw: [800, 45, 0.18], ui: [900, 90, 0.12], buy: [660, 30, 0.2], pin: [3000, 60, 0.18], bounce: [1100, 40, 0.5] }[kind];
+    const b = this.make('c' + kind, 0.15, (t, n) => (n * 0.7 + Math.sin(6.28 * f * t) * 0.6 + (kind === 'bolt' && t > 0.06 ? n * Math.exp(-(t - 0.06) * 70) : 0)) * Math.exp(-t * d)); this.play(b, v, at, { delay });
+  }
+  tone(kind: 'hit' | 'head' | 'kill' | 'beep' | 'win' | 'lose' | 'plant' | 'go', at?: Vec3): void {
+    if (!this.ctx) return;
+    const N: Record<string, [number[], number, number]> = { hit: [[240], 0.09, 0.3], head: [[1900, 2850], 0.26, 0.32], kill: [[523, 784], 0.3, 0.24], beep: [[1960], 0.09, 0.5], win: [[523, 659, 784, 1046], 0.9, 0.2], lose: [[392, 330, 262], 0.9, 0.2], plant: [[440, 440, 660], 0.6, 0.24], go: [[660, 990], 0.35, 0.18] };
+    const [f, d, v] = N[kind], seq = d > 0.29;
+    const b = this.make('t' + kind, d, (t) => f.reduce((s, q, i) => { const u = t - (seq ? (i * d) / (f.length + 1) : 0); return u < 0 ? s : s + Math.sin(6.28 * q * u) * Math.exp(-u * (seq ? 9 : 24)); }, 0) * 0.8); this.play(b, v, at, { ref: 6 });
+  }
+  boom(kind: string, at: Vec3): void {
+    if (!this.ctx) return; const s = kind === 'smoke', big = kind === 'bomb'; let lp = 0;
+    const b = this.make('b' + kind, s ? 1 : big ? 2.6 : 1.3, (t, n) => { lp += (n - lp) * (s ? 0.5 : 0.14); return s ? lp * 0.6 * Math.exp(-t * 4) : (lp * 3 + Math.sin(6.28 * (38 + 60 * Math.exp(-t * 14)) * t) * 1.5) * Math.exp(-t * (big ? 1.7 : 4)); }); this.play(b, s ? 0.5 : 1.2, at, { ref: big ? 30 : 11 });
+  }
+}
+export const sound = new Sound();

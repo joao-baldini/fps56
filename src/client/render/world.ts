@@ -1,0 +1,95 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { GameMap, Prop } from '../../shared/maps/builder.ts';
+import type { World, Solid } from '../../shared/world.ts';
+import type { MatId } from '../../shared/materials.ts';
+import { type Vec3, cross, normalize, sub, mad, lerpV, dist, rng, scale, add } from '../../shared/math.ts';
+import { texture, tileSize } from './textures.ts';
+import { Kit } from './kit.ts';
+
+/** Direções no hemisfério para a oclusão ambiente. */
+const HEMI: Vec3[] = (() => { const r = rng(3), o: Vec3[] = []; for (let i = 0; i < 14; i++) { const u = (i + 0.5) / 14, a = i * 2.399963 + r() * 0.2, s = Math.sqrt(u); o.push({ x: Math.cos(a) * s, y: Math.sqrt(1 - u), z: Math.sin(a) * s }); } return o; })();
+
+function ao(w: World, p: Vec3, n: Vec3): number {
+  const t = normalize(Math.abs(n.y) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: -n.z, y: 0, z: n.x }), b = cross(n, t), o = mad(p, n, 0.04);
+  let s = 0;
+  for (const h of HEMI) { const d = add(add(scale(t, h.x), scale(b, h.z)), scale(n, h.y)); s += Math.sqrt(w.occluded(o, d, 2.6)); }
+  return 0.34 + 0.66 * (s / HEMI.length);
+}
+
+/** Uma malha por material, com oclusão gravada nos vértices: poucas chamadas de desenho por quadro. */
+export function buildWorld(map: GameMap, world: World): THREE.Group {
+  const root = new THREE.Group(), bins = new Map<MatId, { p: number[]; n: number[]; u: number[]; c: number[] }>(), col = new THREE.Color();
+  const face = (s: Solid, f: number[]) => {
+    const v = f.map((i) => s.verts[i]), n = normalize(cross(sub(v[1], v[0]), sub(v[2], v[0])));
+    if (n.y < -0.9 && Math.max(...v.map((q) => q.y)) < 0.05) return;
+    let b = bins.get(s.mat); if (!b) bins.set(s.mat, (b = { p: [], n: [], u: [], c: [] }));
+    const T = tileSize(s.mat); col.set(s.tint);
+    const put = (p: Vec3, uu: number, vv: number, k: number) => {
+      b.p.push(p.x, p.y, p.z); b.n.push(n.x, n.y, n.z); b.c.push(col.r * k, col.g * k, col.b * k);
+      if (s.uv === 'fit') b.u.push(uu, vv); else if (Math.abs(n.y) > 0.6) b.u.push(p.x / T, -p.z / T); else if (Math.abs(n.x) > Math.abs(n.z)) b.u.push(-p.z * Math.sign(n.x) / T, p.y / T); else b.u.push(p.x * Math.sign(n.z) / T, p.y / T);
+    };
+    if (v.length === 4) {
+      const nu = Math.max(1, Math.min(60, Math.ceil(dist(v[0], v[1]) / 0.8))), nv = Math.max(1, Math.min(60, Math.ceil(dist(v[1], v[2]) / 0.8))), g: { p: Vec3; k: number }[][] = [];
+      for (let i = 0; i <= nu; i++) { g[i] = []; for (let j = 0; j <= nv; j++) { const p = lerpV(lerpV(v[0], v[1], i / nu), lerpV(v[3], v[2], i / nu), j / nv); g[i][j] = { p, k: ao(world, p, n) }; } }
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+        const q = (a: number, c: number) => put(g[a][c].p, a / nu, c / nv, g[a][c].k);
+        if (g[i][j].k + g[i + 1][j + 1].k > g[i + 1][j].k + g[i][j + 1].k) { q(i, j); q(i + 1, j); q(i + 1, j + 1); q(i, j); q(i + 1, j + 1); q(i, j + 1); } else { q(i, j); q(i + 1, j); q(i, j + 1); q(i + 1, j); q(i + 1, j + 1); q(i, j + 1); }
+      }
+    } else for (let i = 1; i < v.length - 1; i++) for (const k of [0, i, i + 1]) put(v[k], 0.5 + Math.sin(k) * 0.3, 0.5 + Math.cos(k) * 0.3, ao(world, v[k], n));
+  };
+  for (const s of map.solids) if (s.visible) for (const f of s.faces) face(s, f);
+  for (const [m, b] of bins) {
+    const g = new THREE.BufferGeometry();
+    for (const [n, a, k] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]] as [string, number[], number][]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
+    const o = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: texture(m), vertexColors: true })); o.castShadow = o.receiveShadow = true; root.add(o);
+  }
+  root.add(props(map.props), sky(map)); root.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
+  return root;
+}
+
+function leafFan(n: number, L: number, y: number, droop: number): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < n; i++) { const g = new THREE.PlaneGeometry(0.62, L, 2, 6), p = g.attributes.position; for (let k = 0; k < p.count; k++) { const t = p.getY(k) / L + 0.5, x = p.getX(k) * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1)); p.setXYZ(k, x, y + 0.5 * Math.sin(t * 2.2) - droop * t * t - Math.abs(x) * 0.7, t * L); } g.rotateY((i / n) * Math.PI * 2 + (i % 2) * 0.2); g.computeVertexNormals(); out.push(g); }
+  return out;
+}
+
+function props(list: Prop[]): THREE.Group {
+  const k = new Kit(), leaf: THREE.BufferGeometry[] = [], r = rng(9);
+  for (const p of list) {
+    const { x, y, z } = p;
+    if (p.type === 'palm') { for (let i = 0; i < 7; i++) k.rod([x + i * i * 0.012, y + i * 0.85, z], [x + (i + 1) ** 2 * 0.012, y + (i + 1) * 0.85, z], 0.2 - i * 0.012, 0.16 - i * 0.012, i % 2 ? 0x8b6a45 : 0x9a7750); leafFan(11, 2.7, 0, 1.7).forEach((q) => leaf.push(q.toNonIndexed().translate(x + 0.59, y + 5.9, z))); }
+    else if (p.type === 'tree') { const cs = [0x4f8a3e, 0x67a24c, 0x3f7635]; for (let i = 0; i < 9; i++) k.ball(0.75 + r() * 0.35, [x + (r() - 0.5) * 1.7, y + 3.3 + r() * 1.3, z + (r() - 0.5) * 1.7], cs[i % 3], [1, 0.82, 1], 'matte', 9); }
+    else if (p.type === 'awning') { const d = Math.cos(p.rot), c = p.color ?? 0xc4553a; for (let i = 0; i < 6; i++) k.box(1.3, 0.05, 0.5, [x + d * 0.62, y, z - 1.25 + i * 0.5], i % 2 ? 0xf0e4cc : c, 'matte', [0, 0, -0.32 * d]); k.box(0.7, 1, 0.9, [x - d * 0.28, y - 1.1, z], 0x5a6e78); }
+    else if (p.type === 'fountain') { k.rod([x, y - 0.12, z], [x, y - 0.02, z], 1.85, 1.85, 0x6fc3cf, 'metal', 24).ball(0.8, [x, y + 1.75, z], 0xe9e3d6, [1, 0.3, 1]).rod([x, y + 1.9, z], [x, y + 2.05, z], 0.62, 0.62, 0x6fc3cf, 'metal', 18); }
+    else if (p.type === 'lamp') { k.rod([x, y, z], [x, y + 6, z], 0.09, 0.06, 0x3b4248, 'metal').box(1, 0.12, 0.3, [x + 0.4, y + 6, z], 0x3b4248, 'metal').box(0.7, 0.04, 0.22, [x + 0.45, y + 5.92, z], 0xfff1c9, 'glow'); }
+    else if (p.type === 'crane') { const c = 0xd2572e; for (const a of [-9, 9]) for (const b of [-4, 4]) k.box(1, 26, 1, [x + a, 12, z + b], c); k.box(20, 1.4, 1.4, [x, 24, z + 4], c).box(20, 1.4, 1.4, [x, 24, z - 4], c).box(2.4, 2.2, 62, [x, 27, z + 6], c).box(1, 13, 1, [x, 33, z], c).box(5, 4, 6, [x, 29, z - 12], 0xe9e5da).rod([x, 27, z + 14], [x, 12, z + 14], 0.1, 0.1, 0x33383d).box(6, 2.5, 2.4, [x, 11, z + 14], 0x2f6f9f); }
+  }
+  const g = k.build(); g.traverse((o) => { o.receiveShadow = true; });
+  if (leaf.length) { leaf.forEach((q) => q.deleteAttribute('uv')); const m = new THREE.Mesh(mergeGeometries(leaf)!, new THREE.MeshLambertMaterial({ color: 0x7fae52, emissive: 0x24380f, side: THREE.DoubleSide })); m.castShadow = true; g.add(m); }
+  return g;
+}
+
+function sky(map: GameMap): THREE.Mesh {
+  const t = map.theme, m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { zen: { value: new THREE.Color(t.zenith) }, hor: { value: new THREE.Color(t.horizon) }, haze: { value: new THREE.Color(t.haze) }, sun: { value: new THREE.Vector3(t.sunDir.x, t.sunDir.y, t.sunDir.z).normalize() }, cl: { value: t.clouds } },
+    vertexShader: 'varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}',
+    fragmentShader: `varying vec3 d;uniform vec3 zen,hor,haze,sun;uniform float cl;
+      float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
+      float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+      void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(hor,zen,pow(y,.55));vec2 p=v.xz/(y+.18)*1.3;float f=n(p)*.5+n(p*2.1+3.)*.3+n(p*4.3)*.2;
+      c=mix(c,vec3(1.),smoothstep(1.-cl-.2,1.-cl+.25,f)*smoothstep(.02,.3,y)*.75);float s=max(dot(v,sun),0.);c+=haze*(pow(s,900.)*2.+pow(s,14.)*.18);gl_FragColor=vec4(c,1.);
+      #include <colorspace_fragment>
+      }`,
+  });
+  const o = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), m); o.frustumCulled = false; o.renderOrder = -1; return o;
+}
+
+export function lights(scene: THREE.Scene, map: GameMap, shadow: boolean): THREE.DirectionalLight {
+  const t = map.theme, sun = new THREE.DirectionalLight(t.sun, t.sunI), d = normalize(t.sunDir), R = Math.max(map.bounds[2], map.bounds[3]) + 5;
+  sun.position.set(d.x * 60, d.y * 60, d.z * 60); sun.castShadow = shadow;
+  Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 5, far: 130 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
+  scene.add(sun, new THREE.HemisphereLight(t.sky, t.ground, t.ambI * 1.5)); scene.fog = new THREE.Fog(t.fog, t.fogNear, t.fogFar);
+  return sun;
+}

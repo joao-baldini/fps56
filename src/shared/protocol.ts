@@ -1,5 +1,5 @@
 import type { Vec3 } from './math.ts';
-import type { Cmd, PlayerState, Gun } from './player.ts';
+import type { PlayerState, Gun } from './player.ts';
 import type { ModeId } from './modes.ts';
 import type { NadeId } from './weapons.ts';
 
@@ -77,18 +77,3 @@ export type ClientAction =
   | { a: 'ready' }
   | { a: 'rematch' }
   | { a: 'chat'; text: string };
-
-export type ClientMsg =
-  | { t: 'create'; name: string; map: string; mode: ModeId }
-  | { t: 'join'; name: string; code: string }
-  | { t: 'quick'; name: string }
-  | { t: 'cmd'; c: Cmd[] }
-  | { t: 'act'; v: ClientAction }
-  | { t: 'ping'; n: number; rtt: number }
-  | { t: 'leave' };
-
-export type ServerMsg =
-  | { t: 'room'; code: string; map: string; mode: ModeId; you: number; waiting: boolean }
-  | { t: 'snap'; s: Snapshot }
-  | { t: 'pong'; n: number }
-  | { t: 'err'; msg: string };
