@@ -32,14 +32,19 @@ export class Sound {
     if (at) { const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = o.ref ?? 4; p.rolloffFactor = 1.3; p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; n = n.connect(p); }
     n.connect(this.out); s.start(c.currentTime + (o.delay ?? 0));
   }
-  shot(w: WeaponDef, at?: Vec3, muffled = false): void {
+  /** Cada classe tem corpo, estalo e cauda próprios; o calibre de cada arma desloca o timbre. */
+  shot(w: WeaponDef, quiet: boolean, at?: Vec3, muffled = false): void {
     if (!this.ctx) return;
-    const big = w.cls === 'sniper' ? 1 : w.cls === 'shotgun' ? 0.8 : w.cls === 'rifle' ? 0.45 : w.id === 'deagle' || w.id === 'delegado' ? 0.6 : 0.2, q = !!w.silenced; let lp = 0, l2 = 0;
-    const b = this.make('s' + w.id, q ? 0.28 : 0.5 + big * 0.7, (t, n) => {
-      const k = q ? 0.28 : 0.75; lp += (n - lp) * k; l2 += (n - l2) * 0.06;
-      return lp * Math.exp(-t * (q ? 34 : 26 - big * 12)) * (q ? 1.1 : 2.4) + l2 * Math.exp(-t * (q ? 22 : 9 - big * 4)) * (q ? 1.2 : 2.6) + Math.sin(2 * Math.PI * (60 + 110 * Math.exp(-t * 34)) * t) * Math.exp(-t * (16 - big * 7)) * (q ? 0.35 : 1.2);
+    if (w.cls === 'taser') { const b = this.make('zeus', 0.5, (t, n) => Math.sign(Math.sin(6.28 * 95 * t)) * n * Math.exp(-t * 7) * 0.9 + n * Math.exp(-t * 60) * 1.4); this.play(b, 0.5, at, { muffled, ref: 6 }); return; }
+    const hv = w.id === 'deagle' || w.id === 'r8', big = w.id === 'awp' ? 1 : w.cls === 'sniper' ? 0.7 : w.pellets ? 0.8 : w.id === 'm249' || w.id === 'negev' ? 0.55 : w.cls === 'rifle' ? 0.45 : hv ? 0.6 : w.cls === 'smg' ? 0.16 : 0.2;
+    // 0,85 a 1,15: armas da mesma classe não soam iguais
+    let h = 0; for (const c of w.id) h = (h * 31 + c.charCodeAt(0)) % 997; const tone = 0.85 + (h / 997) * 0.3, dark = w.id === 'ak47' ? 0.8 : 1; let lp = 0, l2 = 0;
+    const b = this.make((quiet ? 'q' : 's') + w.id, quiet ? 0.28 : 0.5 + big * 0.7, (t, n) => {
+      const k = quiet ? 0.28 : 0.75 * dark; lp += (n - lp) * k; l2 += (n - l2) * 0.06;
+      const echo = quiet ? 0 : l2 * Math.exp(-Math.max(0, t - 0.09) * 6) * (t > 0.09 ? 0.7 : 0);
+      return lp * Math.exp(-t * (quiet ? 34 : 26 - big * 12)) * (quiet ? 1.1 : 2.4) + l2 * Math.exp(-t * (quiet ? 22 : 9 - big * 4)) * (quiet ? 1.2 : 2.6) + echo + Math.sin(2 * Math.PI * tone * dark * (60 + 110 * Math.exp(-t * 34)) * t) * Math.exp(-t * (16 - big * 7)) * (quiet ? 0.35 : 1.2);
     });
-    this.play(b, (q ? 0.32 : 0.62) * (at ? 1.5 : 1), at, { rate: 0.97 + Math.random() * 0.06, muffled, ref: q ? 4 : 11 });
+    this.play(b, (quiet ? 0.32 : 0.62) * (at ? 1.5 : 1), at, { rate: 0.97 + Math.random() * 0.06, muffled, ref: quiet ? 4 : 11 });
   }
   step(m: StepSound, at?: Vec3, muffled = false): void {
     if (!this.ctx) return;
@@ -47,10 +52,10 @@ export class Sound {
     const b = this.make('f' + m, 0.16, (t, n) => { lp += (n - lp) * k; return (lp * 1.1 + Math.sin(6.28 * f * t) * 0.5) * Math.exp(-t * d); });
     this.play(b, at ? 0.95 : 0.24, at, { rate: 0.88 + Math.random() * 0.24, muffled, ref: 3.2 });
   }
-  click(kind: 'mag' | 'bolt' | 'dry' | 'draw' | 'ui' | 'buy' | 'pin' | 'bounce', at?: Vec3, delay = 0): void {
+  click(kind: 'mag' | 'bolt' | 'dry' | 'draw' | 'ui' | 'buy' | 'pin' | 'bounce' | 'pump' | 'shell' | 'screw' | 'swing' | 'stab', at?: Vec3, delay = 0): void {
     if (!this.ctx) return;
-    const [f, d, v] = { mag: [520, 60, 0.3], bolt: [1500, 50, 0.32], dry: [2300, 110, 0.2], draw: [800, 45, 0.18], ui: [900, 90, 0.12], buy: [660, 30, 0.2], pin: [3000, 60, 0.18], bounce: [1100, 40, 0.5] }[kind];
-    const b = this.make('c' + kind, 0.15, (t, n) => (n * 0.7 + Math.sin(6.28 * f * t) * 0.6 + (kind === 'bolt' && t > 0.06 ? n * Math.exp(-(t - 0.06) * 70) : 0)) * Math.exp(-t * d)); this.play(b, v, at, { delay });
+    const [f, d, v] = { mag: [520, 60, 0.3], bolt: [1500, 50, 0.32], dry: [2300, 110, 0.2], draw: [800, 45, 0.18], ui: [900, 90, 0.12], buy: [660, 30, 0.2], pin: [3000, 60, 0.18], bounce: [1100, 40, 0.5], pump: [420, 34, 0.42], shell: [980, 70, 0.26], screw: [1700, 26, 0.2], swing: [160, 26, 0.16], stab: [120, 40, 0.5] }[kind];
+    const b = this.make('c' + kind, 0.15, (t, n) => (n * 0.7 + Math.sin(6.28 * f * t) * 0.6 + ((kind === 'bolt' || kind === 'pump') && t > 0.06 ? n * Math.exp(-(t - 0.06) * 70) : 0)) * Math.exp(-t * d)); this.play(b, v, at, { delay });
   }
   tone(kind: 'hit' | 'head' | 'kill' | 'beep' | 'win' | 'lose' | 'plant' | 'go', at?: Vec3): void {
     if (!this.ctx) return;

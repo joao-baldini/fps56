@@ -1,7 +1,9 @@
 import { U } from './constants.ts';
+import { SPRAY, SPRAY_DEG } from './spray/data.ts';
 
-export type WeaponClass = 'knife' | 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'sniper' | 'nade';
-export type Slot = 1 | 2 | 3 | 4;
+export type WeaponClass = 'knife' | 'pistol' | 'smg' | 'heavy' | 'rifle' | 'sniper' | 'taser' | 'nade';
+/** 1 principal, 2 pistola, 3 faca, 4 granadas, 5 Zeus. */
+export type Slot = 1 | 2 | 3 | 4 | 5;
 
 export interface WeaponDef {
   id: string;
@@ -16,10 +18,10 @@ export interface WeaponDef {
   head: number;
   /** Fração do dano que atravessa o colete. */
   armorPen: number;
-  /** Multiplicador de dano a cada 12,7 m (estilo CS). */
+  /** Multiplicador de dano a cada 500 unidades (12,7 m). */
   rangeMod: number;
-  /** Faixas [distância máx., multiplicador] (estilo Valorant); substitui rangeMod. */
-  falloff?: [number, number][];
+  /** Alcance máximo em metros. */
+  range: number;
   cycle: number;
   auto: boolean;
   mag: number;
@@ -30,34 +32,44 @@ export interface WeaponDef {
   draw: number;
   speed: number;
   zoomSpeed?: number;
-  // Imprecisão em milésimos de radiano, como nos scripts de arma do CS.
+  // Imprecisão em milésimos de radiano, como nos scripts de arma do CS:GO.
   spread: number;
   crouch: number;
   stand: number;
   move: number;
+  /** No ar: `jump` na velocidade máxima do pulo, `apex` sempre. */
   jump: number;
+  apex: number;
   fire: number;
+  /** Segundos para a imprecisão cair a 10%. */
   recover: number;
   recoverCrouch: number;
   /** Imprecisão adicional quando atira sem luneta. */
   noscope?: number;
+  /** Poder de penetração. */
   pen: number;
   pellets?: number;
   /** Fatores de zoom por nível. */
   zoom?: number[];
-  /** Luneta com tela cheia (sniper) ou mira leve (ADS). */
-  scope?: 'full' | 'ads';
-  zoomCycleMul?: number;
-  zoomRecoilMul?: number;
+  /** Luneta de tela cheia (sniper) ou a mira ótica da AUG e da SG 553. */
+  scope?: 'full' | 'optic';
   silenced?: boolean;
   bolt?: boolean;
+  /** O que o botão direito faz quando não é zoom. */
+  alt?: 'burst' | 'silencer' | 'fan';
+  /** Velocidade que sobra em quem é atingido (1 = não freia). */
+  tag: number;
   /** Pontos acumulados do recuo, em graus [direita, cima]. */
   pattern: [number, number][];
 }
 
+/** Ajuste geral sobre os padrões do CS:GO (1 = igual ao jogo): 20% a menos para os lados e 15% a menos para cima. */
+export const RECOIL_X = 0.8;
+export const RECOIL_Y = 0.85;
+
 type P = [number, number][];
 
-/** Gera um padrão fixo: sobe `rise` graus em `up` tiros e depois serpenteia. */
+/** Armas sem tabela no spray.training: sobe `rise` graus em `up` tiros e depois serpenteia. */
 function pat(n: number, rise: number, up: number, sway: number, period: number, drift = 0, phase = 0): P {
   const out: P = [];
   for (let i = 0; i < n; i++) {
@@ -70,131 +82,119 @@ function pat(n: number, rise: number, up: number, sway: number, period: number, 
   return out;
 }
 
-const AK: P = [
-  [0, 0], [0.05, 0.55], [-0.1, 1.45], [-0.2, 2.65], [-0.1, 4.0], [0.2, 5.4], [0.55, 6.7], [0.9, 7.8], [0.9, 8.6], [0.2, 9.0],
-  [-0.9, 9.1], [-1.9, 9.15], [-2.5, 9.4], [-2.8, 9.7], [-2.6, 9.9], [-1.6, 9.9], [-0.2, 10], [1.2, 10], [2.3, 9.9], [2.9, 10],
-  [3.2, 10.2], [3.1, 10.4], [2.6, 10.5], [3, 10.5], [2.6, 10.6], [1.4, 10.7], [0, 10.8], [-1.2, 10.7], [-2, 10.6], [-2.4, 10.6],
-];
-const M4: P = [
-  [0, 0], [0.02, 0.4], [-0.08, 1.0], [0.1, 1.85], [0.05, 2.8], [-0.2, 3.8], [-0.35, 4.7], [-0.1, 5.4], [0.5, 5.9], [1.1, 6.1],
-  [1.5, 6.3], [1.7, 6.5], [1.2, 6.7], [0.4, 6.8], [-0.5, 6.8], [-1.3, 6.85], [-1.8, 6.9], [-2, 7], [-1.6, 7.1], [-0.9, 7.1],
-];
-const ALGOZ: P = [
-  [0, 0], [0, 0.6], [0.05, 1.5], [-0.05, 2.7], [0, 4.0], [0.2, 5.2], [0.1, 6.2], [-0.4, 6.9], [-1.1, 7.3], [-1.7, 7.5],
-  [-1.5, 7.7], [-0.7, 7.8], [0.4, 7.8], [1.5, 7.9], [2.2, 8.0], [2.4, 8.1], [1.8, 8.2], [0.7, 8.2], [-0.5, 8.3], [-1.6, 8.3],
-  [-2.2, 8.4], [-2.3, 8.4], [-1.6, 8.5], [-0.5, 8.5], [0.6, 8.6],
-];
-const NEVOA: P = [
-  [0, 0], [0, 0.35], [0.04, 0.95], [-0.05, 1.75], [0.05, 2.6], [0.15, 3.5], [0, 4.3], [-0.3, 4.9], [-0.8, 5.2], [-1.2, 5.4],
-  [-1.3, 5.5], [-0.9, 5.6], [-0.1, 5.7], [0.7, 5.7], [1.3, 5.8], [1.6, 5.8], [1.5, 5.9], [0.9, 5.9], [0.1, 6.0], [-0.7, 6.0],
-  [-1.3, 6.1], [-1.6, 6.1], [-1.4, 6.1], [-0.7, 6.2], [0.1, 6.2], [0.8, 6.2], [1.3, 6.3], [1.5, 6.3], [1.1, 6.3], [0.4, 6.4],
-];
+type Need = Pick<WeaponDef, 'id' | 'name' | 'cls' | 'price' | 'blurb' | 'dmg' | 'armorPen' | 'rangeMod' | 'cycle' | 'mag' | 'reserve' | 'reload' | 'speed' | 'spread' | 'fire'>;
+const SLOT: Record<WeaponClass, Slot> = { knife: 3, pistol: 2, smg: 1, heavy: 1, rifle: 1, sniper: 1, taser: 5, nade: 4 };
+const CLS: Record<WeaponClass, Partial<WeaponDef>> = {
+  knife: { reward: 1500 }, nade: { reward: 300 }, taser: { reward: 0 },
+  pistol: { draw: 0.9, jump: 110, apex: 45, recover: 0.35, recoverCrouch: 0.29, pen: 1, tag: 0.65 },
+  smg: { auto: true, reward: 600, draw: 0.9, jump: 75, apex: 30, recover: 0.36, recoverCrouch: 0.27, pen: 1, tag: 0.6 },
+  heavy: { reward: 900, draw: 1, jump: 70, apex: 30, recover: 0.46, recoverCrouch: 0.4, pen: 1, tag: 0.45 },
+  rifle: { auto: true, draw: 1.05, jump: 220, apex: 110, recover: 0.4, recoverCrouch: 0.32, pen: 2, tag: 0.42 },
+  sniper: { draw: 1.2, jump: 250, apex: 160, recover: 0.35, recoverCrouch: 0.25, pen: 2.5, tag: 0.35 },
+};
+
+/** `speed` e `range` em unidades Source, como nos scripts do jogo. */
+function gun(o: Need & Partial<WeaponDef>): WeaponDef {
+  const s = SPRAY[o.id];
+  const w: WeaponDef = {
+    slot: SLOT[o.cls], reward: 300, head: 4, range: 8192, auto: false, draw: 1, crouch: 0, stand: 0, move: 0, jump: 0, apex: 0,
+    recover: 0.35, recoverCrouch: 0.3, pen: 0, tag: 0.5, pattern: [[0, 0]], ...CLS[o.cls],
+    ...(s && { stand: s.stand - o.spread, crouch: s.crouch - o.spread, move: s.run - s.stand, pattern: s.spray.map(([x, y]): [number, number] => [x * SPRAY_DEG, y * SPRAY_DEG]) }),
+    ...o,
+  };
+  w.pattern = w.pattern.map(([x, y]) => [x * RECOIL_X, y * RECOIL_Y]);
+  w.speed *= U; w.range *= U; if (w.zoomSpeed) w.zoomSpeed *= U;
+  return w;
+}
 
 const list: WeaponDef[] = [
-  {
-    id: 'knife', name: 'Faca', cls: 'knife', slot: 3, price: 0, reward: 1500, blurb: 'Corre mais rápido. Pelas costas, um golpe basta.',
-    dmg: 40, head: 1, armorPen: 0.85, rangeMod: 1, cycle: 0.5, auto: true, mag: 0, reserve: 0, reload: 0, draw: 0.5, speed: 250 * U,
-    spread: 0, crouch: 0, stand: 0, move: 0, jump: 0, fire: 0, recover: 0.3, recoverCrouch: 0.3, pen: 0, pattern: [[0, 0]],
-  },
-  // ---------------------------------------------------------------- pistolas
-  {
-    id: 'glock', name: 'Glock-18', cls: 'pistol', slot: 2, price: 200, reward: 300, blurb: 'Pente grande e boa precisão em movimento.',
-    dmg: 30, head: 4, armorPen: 0.47, rangeMod: 0.85, cycle: 0.15, auto: false, mag: 20, reserve: 120, reload: 2.2, draw: 0.8, speed: 240 * U,
-    spread: 2, crouch: 4.2, stand: 5.6, move: 14, jump: 110, fire: 22, recover: 0.33, recoverCrouch: 0.28, pen: 1, pattern: pat(20, 4.5, 9, 0.8, 9, 0.2),
-  },
-  {
-    id: 'usp', name: 'USP-S', cls: 'pistol', slot: 2, price: 200, reward: 300, blurb: 'Silenciada. O primeiro tiro vai onde você mira.',
-    dmg: 35, head: 4, armorPen: 0.505, rangeMod: 0.91, cycle: 0.17, auto: false, mag: 12, reserve: 24, reload: 2.2, draw: 0.8, speed: 240 * U,
-    spread: 1.4, crouch: 3.2, stand: 4.2, move: 16, jump: 120, fire: 26, recover: 0.35, recoverCrouch: 0.29, pen: 1, silenced: true, pattern: pat(12, 4.2, 8, 0.6, 9, 0.2),
-  },
-  {
-    id: 'deagle', name: 'Desert Eagle', cls: 'pistol', slot: 2, price: 700, reward: 300, blurb: 'Calibre .50. Um tiro na cabeça resolve.',
-    dmg: 53, head: 4, armorPen: 0.932, rangeMod: 0.85, cycle: 0.225, auto: false, mag: 7, reserve: 35, reload: 2.2, draw: 0.9, speed: 230 * U,
-    spread: 2, crouch: 2.2, stand: 4.2, move: 48, jump: 230, fire: 55, recover: 0.55, recoverCrouch: 0.45, pen: 2, pattern: pat(7, 11, 5, 1.5, 5, 0.6),
-  },
-  {
-    id: 'delegado', name: 'Delegado', cls: 'pistol', slot: 2, price: 800, reward: 300, blurb: 'Revólver pesado, seis tiros e alcance de rifle.',
-    dmg: 55, head: 2.9, armorPen: 0.9, rangeMod: 1, falloff: [[30, 1], [100, 0.91]], cycle: 0.25, auto: false, mag: 6, reserve: 24, reload: 2.25, draw: 0.9,
-    speed: 235 * U, spread: 1, crouch: 2.4, stand: 3.2, move: 40, jump: 170, fire: 48, recover: 0.5, recoverCrouch: 0.42, pen: 2, pattern: pat(6, 10, 4, 1.2, 5, 0.6),
-  },
-  // -------------------------------------------------------------------- SMGs
-  {
-    id: 'mp9', name: 'MP9', cls: 'smg', slot: 1, price: 1250, reward: 600, blurb: 'Cadência absurda. Boa para atirar andando.',
-    dmg: 26, head: 4, armorPen: 0.6, rangeMod: 0.87, cycle: 0.07, auto: true, mag: 30, reserve: 120, reload: 2.1, draw: 0.8, speed: 240 * U,
-    spread: 0.6, crouch: 8, stand: 10, move: 28, jump: 75, fire: 3.4, recover: 0.3, recoverCrouch: 0.25, pen: 1, pattern: pat(30, 6.4, 11, 1.9, 13, 0.1),
-  },
-  {
-    id: 'espectro', name: 'Espectro', cls: 'smg', slot: 1, price: 1600, reward: 600, blurb: 'SMG silenciada com mira leve no botão direito.',
-    dmg: 26, head: 3, armorPen: 0.7, rangeMod: 1, falloff: [[15, 1], [30, 0.85], [200, 0.76]], cycle: 0.075, auto: true, mag: 30, reserve: 90, reload: 2.25, draw: 0.75,
-    speed: 235 * U, zoomSpeed: 190 * U, spread: 0.5, crouch: 5.5, stand: 7, move: 30, jump: 90, fire: 3, recover: 0.32, recoverCrouch: 0.27, pen: 1.4,
-    zoom: [1.15], scope: 'ads', zoomCycleMul: 1.1, zoomRecoilMul: 0.85, silenced: true, pattern: pat(30, 5.4, 12, 1.5, 12, 0.08, 1),
-  },
-  // --------------------------------------------------------------- escopeta
-  {
-    id: 'pampa', name: 'Pampa 12', cls: 'shotgun', slot: 1, price: 1050, reward: 900, blurb: 'Escopeta de bomba. Encoste e aperte.',
-    dmg: 26, head: 4, armorPen: 0.5, rangeMod: 0.7, cycle: 0.88, auto: false, mag: 8, reserve: 32, reload: 0.5, shellReload: true, draw: 0.9, speed: 220 * U,
-    spread: 38, crouch: 5, stand: 7, move: 26, jump: 60, fire: 9, recover: 0.45, recoverCrouch: 0.4, pen: 0.8, pellets: 9, pattern: pat(8, 13, 5, 1.6, 4, 1),
-  },
-  // ------------------------------------------------------------------ rifles
-  {
-    id: 'sentinela', name: 'Sentinela', cls: 'rifle', slot: 1, price: 2250, reward: 300, blurb: 'Semiautomático de precisão. Recompensa mira limpa.',
-    dmg: 65, head: 3, armorPen: 0.9, rangeMod: 1, cycle: 0.19, auto: false, mag: 12, reserve: 36, reload: 2.5, draw: 1, speed: 215 * U, zoomSpeed: 165 * U,
-    spread: 0.4, crouch: 1.4, stand: 2, move: 110, jump: 200, fire: 17, recover: 0.38, recoverCrouch: 0.32, pen: 2.4,
-    zoom: [1.5], scope: 'ads', zoomRecoilMul: 0.8, pattern: pat(12, 8, 6, 1, 6, 0.3),
-  },
-  {
-    id: 'ak47', name: 'AK-47', cls: 'rifle', slot: 1, price: 2700, reward: 300, blurb: 'Um tiro na cabeça mata, com ou sem capacete.',
-    dmg: 36, head: 4, armorPen: 0.775, rangeMod: 0.98, cycle: 0.1, auto: true, mag: 30, reserve: 90, reload: 2.4, draw: 0.95, speed: 215 * U,
-    spread: 0.6, crouch: 3.4, stand: 4.6, move: 150, jump: 200, fire: 5.2, recover: 0.36, recoverCrouch: 0.3, pen: 2, pattern: AK,
-  },
-  {
-    id: 'm4', name: 'M4A1-S', cls: 'rifle', slot: 1, price: 2900, reward: 300, blurb: 'Silenciada, recuo suave e muito precisa.',
-    dmg: 38, head: 3.475, armorPen: 0.7, rangeMod: 0.94, cycle: 0.1, auto: true, mag: 20, reserve: 80, reload: 3, draw: 0.95, speed: 225 * U,
-    spread: 0.45, crouch: 2.8, stand: 3.8, move: 105, jump: 180, fire: 4.4, recover: 0.33, recoverCrouch: 0.28, pen: 2, silenced: true, pattern: M4,
-  },
-  {
-    id: 'algoz', name: 'Algoz', cls: 'rifle', slot: 1, price: 2900, reward: 300, blurb: 'Dano igual a qualquer distância. Mira leve no botão direito.',
-    dmg: 40, head: 4, armorPen: 0.8, rangeMod: 1, cycle: 0.1026, auto: true, mag: 25, reserve: 50, reload: 2.5, draw: 1, speed: 215 * U, zoomSpeed: 165 * U,
-    spread: 0.5, crouch: 3, stand: 4.2, move: 130, jump: 190, fire: 5.4, recover: 0.37, recoverCrouch: 0.31, pen: 2,
-    zoom: [1.25], scope: 'ads', zoomCycleMul: 1.11, zoomRecoilMul: 0.85, pattern: ALGOZ,
-  },
-  {
-    id: 'nevoa', name: 'Névoa', cls: 'rifle', slot: 1, price: 2900, reward: 300, blurb: 'Rápida e silenciada, mas perde força de longe.',
-    dmg: 39, head: 4, armorPen: 0.8, rangeMod: 1, falloff: [[15, 1], [30, 0.9], [200, 0.8]], cycle: 0.0909, auto: true, mag: 30, reserve: 60, reload: 2.5, draw: 1,
-    speed: 215 * U, zoomSpeed: 165 * U, spread: 0.4, crouch: 2.7, stand: 3.6, move: 125, jump: 190, fire: 4.3, recover: 0.34, recoverCrouch: 0.29, pen: 2,
-    zoom: [1.25], scope: 'ads', zoomCycleMul: 1.11, zoomRecoilMul: 0.85, silenced: true, pattern: NEVOA,
-  },
-  // ----------------------------------------------------------------- snipers
-  {
-    id: 'ssg', name: 'SSG 08', cls: 'sniper', slot: 1, price: 1700, reward: 300, blurb: 'Leve e móvel. Mata na cabeça.',
-    dmg: 88, head: 4, armorPen: 0.85, rangeMod: 0.98, cycle: 1.25, auto: false, mag: 10, reserve: 40, reload: 3, draw: 1.1, speed: 230 * U, zoomSpeed: 230 * U,
-    spread: 0.3, crouch: 1.8, stand: 2.2, move: 110, jump: 24, fire: 22, recover: 0.4, recoverCrouch: 0.35, noscope: 26, pen: 2.5,
-    zoom: [2.25, 6], scope: 'full', bolt: true, pattern: [[0, 0], [0.3, 3.5], [-0.2, 6.5], [0.2, 8.5]],
-  },
-  {
-    id: 'awp', name: 'AWP', cls: 'sniper', slot: 1, price: 4750, reward: 100, blurb: 'Um tiro do peito para cima e acabou.',
-    dmg: 115, head: 4, armorPen: 0.975, rangeMod: 0.99, cycle: 1.46, auto: false, mag: 5, reserve: 30, reload: 3.6, draw: 1.25, speed: 200 * U, zoomSpeed: 100 * U,
-    spread: 0.2, crouch: 1.7, stand: 2.0, move: 176, jump: 250, fire: 50, recover: 0.35, recoverCrouch: 0.3, noscope: 60, pen: 2.8,
-    zoom: [2.25, 9], scope: 'full', bolt: true, pattern: [[0, 0], [0.4, 5], [-0.3, 9], [0.3, 11]],
-  },
+  gun({ id: 'knife', name: 'Faca', cls: 'knife', price: 0, blurb: 'Pelas costas, o golpe forte mata.', dmg: 40, armorPen: 0.85, rangeMod: 1, cycle: 0.5, mag: 0, reserve: 0, reload: 0, speed: 250, spread: 0, fire: 0, auto: true, draw: 0.6 }),
+  gun({ id: 'zeus', name: 'Zeus x27', cls: 'taser', price: 200, blurb: 'Uma carga. Mata encostado.', dmg: 500, armorPen: 1, rangeMod: 0.0049, range: 230, cycle: 0.15, mag: 1, reserve: 0, reload: 0, speed: 220, spread: 2, fire: 0, draw: 0.8 }),
+
+  // -------------------------------------------------------------- pistolas
+  gun({ id: 'glock', name: 'Glock-18', cls: 'pistol', price: 200, blurb: 'Pente de 20 e rajada no botão direito.', dmg: 30, armorPen: 0.47, rangeMod: 0.85, cycle: 0.15, mag: 20, reserve: 120, reload: 2.27, speed: 240,
+    spread: 2, crouch: 4.2, stand: 5.6, move: 12, fire: 26, alt: 'burst', pattern: pat(20, 5, 9, 0.8, 9, 0.2) }),
+  gun({ id: 'usp', name: 'USP-S', cls: 'pistol', price: 200, blurb: 'Silenciada e precisa no primeiro tiro.', dmg: 35, armorPen: 0.505, rangeMod: 0.91, cycle: 0.17, mag: 12, reserve: 24, reload: 2.17, speed: 240,
+    spread: 1.5, crouch: 3.68, stand: 4.9, move: 13.87, fire: 29, silenced: true, alt: 'silencer', pattern: pat(12, 5, 8, 0.6, 9, 0.2) }),
+  gun({ id: 'p2000', name: 'P2000', cls: 'pistol', price: 200, blurb: 'Pistola inicial CT com mais munição.', dmg: 35, armorPen: 0.505, rangeMod: 0.91, cycle: 0.17, mag: 13, reserve: 52, reload: 2.2, speed: 240,
+    spread: 2, crouch: 3.68, stand: 4.9, move: 13.87, fire: 30, pattern: pat(13, 5.4, 8, 0.6, 9, 0.2) }),
+  gun({ id: 'dualies', name: 'Dual Berettas', cls: 'pistol', price: 300, blurb: 'Duas pistolas, 30 tiros.', dmg: 38, armorPen: 0.575, rangeMod: 0.79, cycle: 0.12, mag: 30, reserve: 120, reload: 3.77, speed: 240,
+    spread: 2, crouch: 9, stand: 12, move: 14, fire: 20, pattern: pat(30, 6, 10, 0.9, 10, 0.3) }),
+  gun({ id: 'p250', name: 'P250', cls: 'pistol', price: 300, blurb: 'Barata e fura colete.', dmg: 38, armorPen: 0.64, rangeMod: 0.9, cycle: 0.15, mag: 13, reserve: 26, reload: 2.2, speed: 240,
+    spread: 2, crouch: 6.83, stand: 9.1, move: 13.41, fire: 30, pattern: pat(13, 6, 8, 0.8, 9, 0.3) }),
+  gun({ id: 'fiveseven', name: 'Five-SeveN', cls: 'pistol', price: 500, blurb: 'Muita munição e alta penetração.', dmg: 32, armorPen: 0.9115, rangeMod: 0.81, cycle: 0.15, mag: 20, reserve: 100, reload: 2.27, speed: 240,
+    spread: 2, crouch: 6.83, stand: 9.1, move: 13.41, fire: 25, pattern: pat(20, 5.6, 9, 0.7, 9, 0.2) }),
+  gun({ id: 'tec9', name: 'Tec-9', cls: 'pistol', price: 500, blurb: 'Cadência alta para entrar atirando.', dmg: 33, armorPen: 0.906, rangeMod: 0.79, cycle: 0.12, mag: 18, reserve: 90, reload: 2.57, speed: 240,
+    spread: 2, crouch: 7.4, stand: 9.9, move: 13.81, fire: 27, pattern: pat(18, 7, 9, 1, 8, 0.3) }),
+  gun({ id: 'cz75', name: 'CZ75-Auto', cls: 'pistol', price: 500, reward: 100, blurb: 'Pistola automática, 12 tiros.', dmg: 31, armorPen: 0.7765, rangeMod: 0.85, cycle: 0.1, mag: 12, reserve: 12, reload: 2.83, speed: 240,
+    spread: 3, fire: 12, auto: true, draw: 1.3 }),
+  gun({ id: 'deagle', name: 'Desert Eagle', cls: 'pistol', price: 700, blurb: 'Um tiro na cabeça resolve.', dmg: 53, armorPen: 0.932, rangeMod: 0.85, cycle: 0.225, mag: 7, reserve: 35, reload: 2.2, speed: 230,
+    spread: 2, crouch: 2.18, stand: 4.2, move: 48.1, fire: 72, jump: 280, apex: 130, recover: 0.6, recoverCrouch: 0.45, pen: 2, tag: 0.45, draw: 1.1, pattern: pat(7, 13, 5, 1.5, 5, 0.7) }),
+  gun({ id: 'r8', name: 'Revólver R8', cls: 'pistol', price: 600, blurb: 'Segure para armar o cão. O botão direito atira na hora.', dmg: 86, armorPen: 0.932, rangeMod: 0.94, cycle: 0.5, mag: 8, reserve: 8, reload: 2.27, speed: 220,
+    spread: 0.5, crouch: 1.8, stand: 2.4, move: 55, fire: 40, jump: 280, apex: 130, recover: 0.7, recoverCrouch: 0.55, pen: 2, tag: 0.45, draw: 1.1, alt: 'fan', auto: true, pattern: pat(8, 12, 5, 1.2, 5, 0.6) }),
+
+  // ------------------------------------------------------------------ SMGs
+  gun({ id: 'mac10', name: 'MAC-10', cls: 'smg', price: 1050, blurb: 'Barata, rápida, feita para correr.', dmg: 29, armorPen: 0.575, rangeMod: 0.8, cycle: 0.075, mag: 30, reserve: 100, reload: 2.57, speed: 240, spread: 0.6, fire: 3.2 }),
+  gun({ id: 'mp9', name: 'MP9', cls: 'smg', price: 1250, blurb: 'Cadência altíssima e leve.', dmg: 26, armorPen: 0.6, rangeMod: 0.87, cycle: 0.07, mag: 30, reserve: 120, reload: 2.13, speed: 240, spread: 0.6, fire: 3.6 }),
+  gun({ id: 'mp7', name: 'MP7', cls: 'smg', price: 1500, blurb: 'Recuo previsível.', dmg: 29, armorPen: 0.625, rangeMod: 0.85, cycle: 0.08, mag: 30, reserve: 120, reload: 3.13, speed: 220, spread: 0.6, fire: 3 }),
+  gun({ id: 'mp5', name: 'MP5-SD', cls: 'smg', price: 1500, blurb: 'Silenciada de fábrica.', dmg: 27, armorPen: 0.625, rangeMod: 0.85, cycle: 0.08, mag: 30, reserve: 120, reload: 2.97, speed: 235,
+    spread: 0.6, crouch: 6.2, stand: 9.2, move: 22, fire: 2.8, silenced: true, pattern: pat(30, 3.6, 11, 1.4, 13, 0.1) }),
+  gun({ id: 'ump45', name: 'UMP-45', cls: 'smg', price: 1200, blurb: 'Lenta, mas machuca quem tem colete.', dmg: 35, armorPen: 0.65, rangeMod: 0.75, cycle: 0.09, mag: 25, reserve: 100, reload: 3.43, speed: 230, spread: 1, fire: 3.4 }),
+  gun({ id: 'p90', name: 'P90', cls: 'smg', price: 2350, reward: 300, blurb: '50 tiros sem recarregar.', dmg: 26, armorPen: 0.69, rangeMod: 0.86, cycle: 0.07, mag: 50, reserve: 100, reload: 3.37, speed: 230, spread: 1, fire: 2.9 }),
+  gun({ id: 'bizon', name: 'PP-Bizon', cls: 'smg', price: 1400, blurb: 'Pente cilíndrico de 64 tiros.', dmg: 27, armorPen: 0.575, rangeMod: 0.8, cycle: 0.08, mag: 64, reserve: 120, reload: 2.43, speed: 240, spread: 1, fire: 2.9 }),
+
+  // --------------------------------------------------------------- pesadas
+  gun({ id: 'nova', name: 'Nova', cls: 'heavy', price: 1050, blurb: 'Escopeta de bomba, chumbo concentrado.', dmg: 26, armorPen: 0.5, rangeMod: 0.7, range: 3000, cycle: 0.88, mag: 8, reserve: 32, reload: 0.5, shellReload: true, speed: 220,
+    spread: 40, crouch: 5.3, stand: 7.05, move: 36.75, fire: 9.7, pellets: 9, pattern: pat(8, 11, 5, 1.6, 4, 0.8) }),
+  gun({ id: 'xm1014', name: 'XM1014', cls: 'heavy', price: 2000, blurb: 'Escopeta semiautomática.', dmg: 20, armorPen: 0.8, rangeMod: 0.7, range: 3000, cycle: 0.35, mag: 7, reserve: 32, reload: 0.45, shellReload: true, speed: 215,
+    spread: 38, crouch: 6.6, stand: 8.8, move: 40, fire: 8.8, pellets: 6, auto: true, pattern: pat(7, 8, 5, 1.2, 4, 0.8) }),
+  gun({ id: 'mag7', name: 'MAG-7', cls: 'heavy', price: 1300, blurb: 'Destrói de perto, some de longe.', dmg: 30, armorPen: 0.75, rangeMod: 0.45, range: 1400, cycle: 0.85, mag: 5, reserve: 32, reload: 2.47, speed: 225,
+    spread: 40, crouch: 5.3, stand: 7.05, move: 36.75, fire: 10, pellets: 8, pattern: pat(5, 12, 4, 1.4, 4, 0.8) }),
+  gun({ id: 'sawedoff', name: 'Cano Curto', cls: 'heavy', price: 1100, blurb: 'Espalha muito. Só encostado.', dmg: 32, armorPen: 0.75, rangeMod: 0.45, range: 1400, cycle: 0.85, mag: 7, reserve: 32, reload: 0.5, shellReload: true, speed: 210,
+    spread: 62, crouch: 5.3, stand: 7.05, move: 36.75, fire: 9.7, pellets: 8, pattern: pat(7, 12, 5, 1.6, 4, 0.8) }),
+  gun({ id: 'm249', name: 'M249', cls: 'heavy', price: 5200, reward: 300, blurb: '100 tiros de fogo contínuo.', dmg: 32, armorPen: 0.8, rangeMod: 0.97, cycle: 0.08, mag: 100, reserve: 200, reload: 5.7, speed: 195, spread: 2, fire: 3, auto: true, jump: 220, apex: 110, pen: 2, draw: 1.2 }),
+  gun({ id: 'negev', name: 'Negev', cls: 'heavy', price: 1700, reward: 300, blurb: 'Começa solta e vira um laser.', dmg: 35, armorPen: 0.75, rangeMod: 0.97, cycle: 0.075, mag: 150, reserve: 300, reload: 5.7, speed: 150,
+    spread: 2, crouch: 7, stand: 10, move: 160, fire: 7, auto: true, jump: 220, apex: 110, pen: 2, draw: 1.2, recover: 0.7, recoverCrouch: 0.6,
+    pattern: Array.from({ length: 150 }, (_, i): [number, number] => [Math.sin(i * 0.7) * 0.8 * Math.exp(-i / 9), 6.4 * (1 - Math.exp(-i / 7))]) }),
+
+  // ---------------------------------------------------------------- rifles
+  gun({ id: 'galil', name: 'Galil AR', cls: 'rifle', price: 1800, blurb: 'Rifle barato com pente de 35.', dmg: 30, armorPen: 0.775, rangeMod: 0.98, cycle: 0.09, mag: 35, reserve: 90, reload: 3.03, speed: 215, spread: 0.6, fire: 5.8 }),
+  gun({ id: 'famas', name: 'FAMAS', cls: 'rifle', price: 2050, blurb: 'Rajada de três no botão direito.', dmg: 30, armorPen: 0.7, rangeMod: 0.96, cycle: 0.09, mag: 25, reserve: 90, reload: 3.3, speed: 220, spread: 0.6, fire: 6.4, alt: 'burst' }),
+  gun({ id: 'ak47', name: 'AK-47', cls: 'rifle', price: 2700, blurb: 'Um tiro na cabeça mata, com ou sem capacete.', dmg: 36, armorPen: 0.775, rangeMod: 0.98, cycle: 0.1, mag: 30, reserve: 90, reload: 2.43, speed: 215, spread: 0.6, fire: 7.8, recover: 0.368, recoverCrouch: 0.305 }),
+  gun({ id: 'm4a4', name: 'M4A4', cls: 'rifle', price: 3100, blurb: 'Pente de 30 e cadência alta.', dmg: 33, armorPen: 0.7, rangeMod: 0.97, cycle: 0.09, mag: 30, reserve: 90, reload: 3.07, speed: 225, spread: 0.6, fire: 7, recover: 0.35, recoverCrouch: 0.25 }),
+  gun({ id: 'm4a1s', name: 'M4A1-S', cls: 'rifle', price: 2900, blurb: 'Silenciada, recuo suave.', dmg: 38, head: 3.475, armorPen: 0.7, rangeMod: 0.94, cycle: 0.1, mag: 20, reserve: 80, reload: 3.07, speed: 225, spread: 0.5, fire: 7, recover: 0.35, recoverCrouch: 0.25, silenced: true, alt: 'silencer' }),
+  gun({ id: 'sg553', name: 'SG 553', cls: 'rifle', price: 3000, blurb: 'Luneta e a maior penetração entre os rifles.', dmg: 30, armorPen: 1, rangeMod: 0.98, cycle: 0.09, mag: 30, reserve: 90, reload: 2.77, speed: 210, zoomSpeed: 150, spread: 0.6, fire: 8, zoom: [2.41], scope: 'optic' }),
+  gun({ id: 'aug', name: 'AUG', cls: 'rifle', price: 3300, blurb: 'Bullpup com luneta.', dmg: 28, armorPen: 0.9, rangeMod: 0.98, cycle: 0.09, mag: 30, reserve: 90, reload: 3.77, speed: 220, zoomSpeed: 150, spread: 0.5, fire: 7.2, zoom: [2.41], scope: 'optic' }),
+
+  // --------------------------------------------------------------- snipers
+  gun({ id: 'ssg08', name: 'SSG 08', cls: 'sniper', price: 1700, blurb: 'Leve. Acerta no alto do pulo.', dmg: 88, armorPen: 0.85, rangeMod: 0.98, cycle: 1.25, mag: 10, reserve: 90, reload: 3.7, speed: 230, zoomSpeed: 230,
+    spread: 0.28, crouch: 1.7, stand: 2.3, move: 113, fire: 22, jump: 90, apex: 1, noscope: 26, zoom: [2.75, 7.6], scope: 'full', bolt: true, tag: 0.5, pattern: [[0, 0], [0.3, 3], [-0.2, 5.8], [0.2, 7.8]] }),
+  gun({ id: 'awp', name: 'AWP', cls: 'sniper', price: 4750, reward: 100, blurb: 'Do quadril para cima, acabou.', dmg: 115, armorPen: 0.975, rangeMod: 0.99, cycle: 1.455, mag: 5, reserve: 30, reload: 3.67, speed: 200, zoomSpeed: 100,
+    spread: 0.2, crouch: 1.7, stand: 2.0, move: 176.5, fire: 54, noscope: 60, zoom: [2.75, 11.4], scope: 'full', bolt: true, draw: 1.25, pattern: [[0, 0], [0.4, 5], [-0.3, 9], [0.3, 11]] }),
+  gun({ id: 'g3sg1', name: 'G3SG1', cls: 'sniper', price: 5000, blurb: 'Sniper automática, 20 tiros.', dmg: 80, armorPen: 0.825, rangeMod: 0.98, cycle: 0.25, mag: 20, reserve: 90, reload: 4.67, speed: 215, zoomSpeed: 120,
+    spread: 0.3, crouch: 2.8, stand: 3.8, move: 145, fire: 13, noscope: 32, auto: true, zoom: [2.75, 7.6], scope: 'full', pattern: pat(20, 9, 9, 1, 8, 0.3) }),
+  gun({ id: 'scar20', name: 'SCAR-20', cls: 'sniper', price: 5000, blurb: 'Sniper automática, 20 tiros.', dmg: 80, armorPen: 0.825, rangeMod: 0.98, cycle: 0.25, mag: 20, reserve: 90, reload: 3.07, speed: 215, zoomSpeed: 120,
+    spread: 0.3, crouch: 2.8, stand: 3.8, move: 145, fire: 13, noscope: 32, auto: true, zoom: [2.75, 7.6], scope: 'full', pattern: pat(20, 9, 9, 1, 8, 0.3, 1) }),
 ];
 
-const nade = (id: string, name: string, price: number, blurb: string): WeaponDef => ({
-  id, name, cls: 'nade', slot: 4, price, reward: 300, blurb, dmg: 0, head: 1, armorPen: 0.5, rangeMod: 1, cycle: 0.6, auto: false, mag: 0, reserve: 0,
-  reload: 0, draw: 0.55, speed: 245 * U, spread: 0, crouch: 0, stand: 0, move: 0, jump: 0, fire: 0, recover: 0.3, recoverCrouch: 0.3, pen: 0, pattern: [[0, 0]],
-});
+const nade = (id: string, name: string, price: number, blurb: string): WeaponDef =>
+  gun({ id, name, cls: 'nade', price, blurb, dmg: 0, armorPen: 0.6, rangeMod: 1, cycle: 0.6, mag: 0, reserve: 0, reload: 0, draw: 0.65, speed: 245, spread: 0, fire: 0 });
 list.push(
-  nade('he', 'Explosiva', 300, 'Até 98 de dano. Bom para tirar gente do canto.'),
-  nade('flash', 'Clarão', 200, 'Cega quem estiver olhando. Leve até duas.'),
-  nade('smoke', 'Fumaça', 300, 'Fecha uma linha de visão por 15 segundos.'),
-  nade('fire', 'Incendiária', 500, 'Queima uma área por 7 segundos.'),
+  nade('he', 'Explosiva', 300, 'Até 99 de dano.'),
+  nade('flash', 'Luz', 200, 'Cega quem olha. Leve até duas.'),
+  nade('smoke', 'Fumaça', 300, 'Fecha a visão por 18 segundos.'),
+  nade('molotov', 'Molotov', 400, 'Queima o chão por 7 segundos.'),
+  nade('inc', 'Incendiária', 600, 'Queima o chão por 5,5 segundos.'),
+  nade('decoy', 'Chamariz', 50, 'Imita os tiros da sua arma.'),
 );
 
 export const WEAPONS: Record<string, WeaponDef> = Object.fromEntries(list.map((w) => [w.id, w]));
 export const WEAPON_LIST = list;
-export const NADES = ['he', 'flash', 'smoke', 'fire'] as const;
+export const NADES = ['he', 'flash', 'smoke', 'molotov', 'inc', 'decoy'] as const;
 export type NadeId = (typeof NADES)[number];
-export const NADE_MAX: Record<NadeId, number> = { he: 1, flash: 2, smoke: 1, fire: 1 };
+export const NADE_MAX: Record<NadeId, number> = { he: 1, flash: 2, smoke: 1, molotov: 1, inc: 1, decoy: 1 };
+export const NADE_TOTAL = 4;
+export const noNades = (): Record<NadeId, number> => ({ he: 0, flash: 0, smoke: 0, molotov: 0, inc: 0, decoy: 0 });
 
 export interface GearDef { id: string; name: string; price: number; blurb: string }
 export const GEAR: GearDef[] = [
@@ -204,13 +204,9 @@ export const GEAR: GearDef[] = [
 ];
 
 /** Ordem de armas da Corrida Armada. */
-export const GUN_LADDER = ['mp9', 'espectro', 'pampa', 'nevoa', 'm4', 'ak47', 'algoz', 'sentinela', 'ssg', 'awp', 'deagle', 'delegado', 'usp', 'glock', 'knife'];
+export const GUN_LADDER = ['mp9', 'mac10', 'mp7', 'ump45', 'p90', 'nova', 'xm1014', 'galil', 'famas', 'ak47', 'm4a4', 'm4a1s', 'sg553', 'aug', 'ssg08', 'awp', 'deagle', 'fiveseven', 'glock', 'knife'];
 
 /** Dano após distância, antes de hitbox e colete. */
 export function rangedDamage(w: WeaponDef, d: number): number {
-  if (w.falloff) {
-    for (const [max, mul] of w.falloff) if (d <= max) return w.dmg * mul;
-    return w.dmg * w.falloff[w.falloff.length - 1][1];
-  }
-  return w.dmg * Math.pow(w.rangeMod, d / 12.7);
+  return d > w.range ? 0 : w.dmg * Math.pow(w.rangeMod, d / 12.7);
 }

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { Kit } from './kit.ts';
+import { studio } from './env.ts';
 import { weaponModel, type WeaponModel } from './weapons.ts';
+import type { Pipeline } from './pipeline.ts';
+import { settings as S } from '../settings.ts';
 import { WEAPONS } from '../../shared/weapons.ts';
-import { activeId, type PlayerState } from '../../shared/player.ts';
+import { activeGun, activeId, type PlayerState } from '../../shared/player.ts';
 import { clamp, smooth, lerp } from '../../shared/math.ts';
 
 type V3 = [number, number, number];
-const GLOVE = 0x4d545b, KNUCKLE = 0x6b747c;
+const GLOVE = 0x3e4248, KNUCKLE = 0x5b626a;
 
 function hand(right: boolean, sleeve: number, cuff: number): THREE.Group {
   const k = new Kit();
@@ -22,60 +25,101 @@ function hand(right: boolean, sleeve: number, cuff: number): THREE.Group {
   }
   return k.build();
 }
+/** Sobe de 0 a 1 entre a e b e volta entre c e d. */
+const hump = (t: number, a: number, b: number, c: number, d: number): number => smooth(clamp((t - a) / (b - a), 0, 1)) * (1 - smooth(clamp((t - c) / (d - c), 0, 1)));
 
 /** Arma e mãos em primeira pessoa: cena própria, sem atravessar paredes. */
 export class ViewModel {
   scene = new THREE.Scene();
-  cam = new THREE.PerspectiveCamera(56, 1, 0.01, 5);
+  cam = new THREE.PerspectiveCamera(50, 1, 0.01, 5);
   muzzle = new THREE.Vector3();
-  private rig = new THREE.Group();
-  private r: THREE.Group;
-  private l: THREE.Group;
-  private gun!: WeaponModel;
-  private id = '';
-  private kick = 0; private roll = 0; private shots = 0; private slideT = 9; private bob = 0; private sx = 0; private sy = 0; private ads = 0; private swing = 9; private land = 0;
-  private sun = new THREE.DirectionalLight(0xfff2dd, 3);
-  private hemi = new THREE.HemisphereLight(0xdcebff, 0xa8987a, 1.9);
+  private rig = new THREE.Group(); private flip = new THREE.Group();
+  private r: THREE.Group; private l: THREE.Group; private r2: THREE.Group;
+  private gun!: WeaponModel; private twin: WeaponModel | null = null; private id = '';
+  private kick = 0; private roll = 0; private shots = 0; private slideT = 9; private bob = 0; private sx = 0; private sy = 0; private ads = 0; private swing = 9; private land = 0; private air = 0; private heavy = false; private look = 99; private wasGround = true;
+  private sun = new THREE.DirectionalLight(0xfff2dd, 2.6);
+  private hemi = new THREE.HemisphereLight(0xdcebff, 0xa8987a, 1);
   private flash: THREE.Group; private flashT = 0;
 
-  constructor(team: number) {
-    const c = team ? [0x3478a0, 0xd4dadd] : [0xc9653a, 0x4a3d31];
-    this.r = hand(true, c[0], c[1]); this.l = hand(false, c[0], c[1]); this.rig.add(this.r, this.l); this.scene.add(this.rig, this.sun, this.hemi); this.sun.position.set(-0.6, 1, 0.5);
+  constructor(pipe: Pipeline, team: number) {
+    const c = team ? [0x3478a0, 0xd4dadd] : [0xb5a27c, 0x4a3d31];
+    this.r = hand(true, c[0], c[1]); this.l = hand(false, c[0], c[1]); this.r2 = hand(true, c[0], c[1]); this.r2.scale.x = -1; this.r2.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = (m.material as THREE.Material).clone(); (m.material as THREE.Material).side = THREE.DoubleSide; } });
+    this.rig.add(this.r, this.l); this.flip.add(this.rig); this.scene.add(this.flip, this.sun, this.hemi); this.sun.position.set(-0.6, 1, 0.5); this.scene.environment = studio(pipe.renderer);
     const f = new Kit(); for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.28; f.rod([0, 0, 0], [Math.cos(a) * 0.05, Math.sin(a) * 0.05, -0.05], 0.012, 0.001, 0xffd98a, 'glow', 5); }
-    this.flash = f.rod([0, 0, 0.01], [0, 0, -0.14], 0.02, 0.002, 0xfff3cf, 'glow', 6).build(); this.scene.add(this.flash);
+    this.flash = f.rod([0, 0, 0.01], [0, 0, -0.14], 0.02, 0.002, 0xfff3cf, 'glow', 6).build(); this.scene.add(this.flash); this.video();
   }
-  onKnife(): void { this.swing = 0; }
-  onLand(): void { this.land = 1; }
+  /** O ajuste usa a escala do CS (campo horizontal em 4:3). */
+  video(): void { this.cam.fov = (2 * Math.atan(Math.tan((S.vmFov * Math.PI) / 360) * 0.75) * 180) / Math.PI; this.flip.scale.x = S.leftHand ? -1 : 1; }
+  /** Tecla F: vira a arma para olhar os dois lados. */
+  inspect(): void { if (this.look > 3) this.look = 0; }
+
+  private equip(id: string, p: PlayerState): void {
+    if (this.gun) this.rig.remove(this.gun.root);
+    if (this.twin) { this.rig.remove(this.twin.root, this.r2); this.twin = null; }
+    this.gun = weaponModel(id); this.rig.add(this.gun.root); this.id = id; this.shots = p.shots; this.kick = 0; this.look = 99;
+    if (id === 'dualies') { this.twin = weaponModel(id); this.rig.add(this.twin.root, this.r2); }
+  }
 
   update(p: PlayerState, dt: number, speed: number, dx: number, dy: number, lit: number): void {
-    const id = p.bomb && p.using ? 'c4' : activeId(p), w = WEAPONS[activeId(p)];
-    if (id !== this.id) { if (this.gun) this.rig.remove(this.gun.root); this.gun = weaponModel(id); this.gun.root.traverse((o) => { o.castShadow = false; }); this.rig.add(this.gun.root); this.id = id; this.shots = p.shots; this.kick = 0; }
-    if (p.shots !== this.shots) { this.shots = p.shots; if (w.cls === 'knife') this.swing = 0; else if (w.cls !== 'nade') { this.kick = Math.min(1.5, this.kick + 1); this.roll = (Math.random() - 0.5) * 0.6; this.slideT = 0; this.flashT = w.silenced ? 0 : 0.045; } }
-    const e = (r: number) => 1 - Math.exp(-dt * r), pistol = w.cls === 'pistol', heavy = w.cls === 'sniper' || w.cls === 'shotgun' ? 1.7 : pistol ? 1.3 : 0.75;
-    this.kick += -this.kick * e(16); this.slideT += dt; this.swing += dt; this.land += -this.land * e(7); this.bob += speed * dt * 1.55;
-    this.sx += (clamp(dx * 0.0011, -0.045, 0.045) - this.sx) * e(11); this.sy += (clamp(dy * 0.0011, -0.04, 0.04) - this.sy) * e(11);
-    this.ads += ((p.zoom > 0 && w.scope === 'ads' ? 1 : 0) - this.ads) * e(18);
-    const a = this.ads, mv = clamp(speed / 6, 0, 1) * (1 - a * 0.85) * (p.onGround ? 1 : 0.15);
-    const draw = 1 - smooth(clamp(1 - (p.drawEnd - p.t) / Math.max(0.01, w.draw), 0, 1)), small = w.cls === 'knife' || w.cls === 'nade' || id === 'c4';
-    const base: V3 = pistol ? [0.105, -0.148, -0.47] : small ? [0.13, -0.13, -0.34] : [0.105, -0.142, -0.36];
-    const rl = p.reloadEnd > 0 ? (w.shellReload ? 0.5 : clamp(1 - (p.reloadEnd - p.t) / w.reload, 0, 1)) : 0, tilt = rl ? smooth(Math.min(rl / 0.15, (1 - rl) / 0.15)) : 0;
-    this.rig.position.set(lerp(base[0], 0, a) + Math.sin(this.bob) * 0.0075 * mv - this.sx, lerp(base[1], -this.gun.sight - 0.001, a) - Math.abs(Math.cos(this.bob)) * 0.0075 * mv + this.sy - draw * 0.2 - this.land * 0.022 + tilt * 0.022 - p.crouch * 0.006, lerp(base[2], -0.25, a) + this.kick * 0.028 * heavy * (1 - a * 0.4));
-    this.rig.rotation.set(this.kick * 0.045 * heavy * (1 - a * 0.75) - draw * 0.7 + tilt * 0.3 + this.sy * 1.4, this.sx * 2 + (1 - a) * 0.035, this.roll * this.kick * 0.09 + tilt * 0.42 + this.sx * 1.4 - mv * 0.02);
-    if (w.cls === 'knife') { const s = clamp(this.swing / 0.34, 0, 1), q = Math.sin(s * Math.PI); this.rig.rotation.y += q * 1.05; this.rig.rotation.x -= q * 0.5; this.rig.position.x -= q * 0.16; this.rig.position.z -= q * 0.12; }
-    if (w.cls === 'nade' && (p.pin || p.throwAt)) { const q = p.throwAt ? clamp(1 - (p.throwAt - p.t) / 0.12, 0, 1) : 0; this.rig.rotation.x += 0.5 - q * 1.5; this.rig.position.z += 0.05 - q * 0.22; }
-    // recarga: a mão esquerda tira e devolve o pente
-    const g = this.gun, fore = g.fore, m = g.mag!; let lx = fore.x, ly = fore.y, lz = fore.z; m.position.set(0, 0, 0);
-    if (rl && w.shellReload) { const c = (p.t * 2.2) % 1, k = Math.sin(c * Math.PI); lx = -0.01; ly = -0.02 - k * 0.12; lz = -0.06 + k * 0.08; } else if (rl) {
-      const o = smooth(clamp((rl - 0.14) / 0.2, 0, 1)) * (1 - smooth(clamp((rl - 0.46) / 0.2, 0, 1))), h = smooth(clamp(rl / 0.12, 0, 1)) * (1 - smooth(clamp((rl - 0.72) / 0.14, 0, 1)));
-      m.position.set(-o * 0.05, -o * 0.27, o * 0.08); const mz = pistol ? 0.03 : -0.1, my = pistol ? -0.08 : -0.07; lx = lerp(lx, -0.05 * o, h); ly = lerp(ly, my - o * 0.27, h); lz = lerp(lz, mz + o * 0.08, h);
+    const id = p.bomb && p.using ? 'c4' : activeId(p), w = WEAPONS[activeId(p)], gunState = activeGun(p), bare = w.alt === 'silencer' && !!gunState?.alt;
+    if (id !== this.id) this.equip(id, p);
+    if (p.shots !== this.shots) {
+      this.shots = p.shots; this.look = 99;
+      if (w.cls === 'knife') { this.swing = 0; this.heavy = p.nextFire - p.t > 0.7; }
+      else if (w.cls !== 'nade') { this.kick = Math.min(1.5, this.kick + 1); this.roll = (Math.random() - 0.5) * 0.6; this.slideT = 0; this.flashT = (w.silenced && !bare) || w.cls === 'taser' ? 0 : 0.045; }
     }
-    this.l.position.set(lx, ly, lz); this.l.visible = !small; this.r.visible = id !== 'c4'; if (pistol && !rl) { this.l.position.set(-0.012, -0.045, 0.004); this.l.rotation.set(0.25, 0, 0.5); } else this.l.rotation.set(0, 0, 0);
-    const s = g.slide!, cyc = w.bolt || w.cls === 'shotgun' ? clamp((this.slideT - 0.28) / 0.62, 0, 1) : clamp(this.slideT / 0.075, 0, 1), trav = w.cls === 'shotgun' ? 0.08 : w.bolt ? 0.07 : pistol ? 0.035 : 0.03;
-    s.position.z = w.id === 'delegado' ? 0 : Math.sin(cyc * Math.PI) * trav + (pistol && p.guns[1]?.mag === 0 ? 0.03 : 0); if (w.bolt) { const k = Math.sin(cyc * Math.PI); this.r.position.set(k * 0.03, k * 0.075, -k * 0.03); } else this.r.position.set(0, 0, 0);
-    if (w.cls === 'shotgun') this.l.position.z += s.position.z;
-    this.sun.intensity += (lerp(0.5, 3, lit) - this.sun.intensity) * e(8); this.hemi.intensity = lerp(1.55, 1.95, lit);
-    this.rig.updateMatrixWorld(true); this.muzzle.copy(g.muzzle).applyMatrix4(g.root.matrixWorld);
-    this.flashT -= dt; this.flash.visible = this.flashT > 0; this.flash.position.copy(this.muzzle); this.flash.rotation.set(this.rig.rotation.x, this.rig.rotation.y, Math.random() * 6); this.flash.scale.setScalar(0.8 + Math.random() * 0.6);
-    this.rig.visible = p.alive && !(w.scope === 'full' && p.zoom > 0);
+    const e = (r: number) => 1 - Math.exp(-dt * r), pistol = w.cls === 'pistol' || w.cls === 'taser', pump = id === 'nova' || id === 'sawedoff' || id === 'mag7', dual = !!this.twin;
+    const heavy = w.cls === 'sniper' || w.cls === 'heavy' ? (w.auto ? 0.8 : 1.7) : pistol ? (id === 'deagle' || id === 'r8' ? 2 : 1.2) : 0.75;
+    this.kick += -this.kick * e(16); this.slideT += dt; this.swing += dt; this.look += dt; this.bob += speed * dt * 1.55;
+    if (p.onGround && !this.wasGround) this.land = 1; this.wasGround = p.onGround; this.land += -this.land * e(7); this.air += ((p.onGround ? 0 : clamp(p.vel.y * 0.004, -0.02, 0.014)) - this.air) * e(9);
+    this.sx += (clamp(dx * 0.0011, -0.045, 0.045) - this.sx) * e(11); this.sy += (clamp(dy * 0.0011, -0.04, 0.04) - this.sy) * e(11);
+    this.ads += ((p.zoom > 0 && w.scope === 'optic' ? 1 : 0) - this.ads) * e(18);
+    const a = this.ads, mv = clamp(speed / 6, 0, 1) * (1 - a * 0.85) * (p.onGround ? 1 : 0.15) * (S.vmBob / 100), sxl = S.leftHand ? -this.sx : this.sx;
+    // silenciador trocando de estado: a animação dura o mesmo que a trava do jogo
+    const dur = pistol ? 2.6 : 2; if (this.screwId === id && this.wasBare !== bare) this.screw = dur; else if (this.screwId !== id) this.screw = 0;
+    this.screwId = id; this.wasBare = bare; this.screw = Math.max(0, this.screw - dt);
+    const st = this.screw > 0 ? 1 - this.screw / dur : 0, tw = st ? hump(st, 0, 0.2, 0.82, 1) : 0;
+    const draw = this.screw > 0 ? 0 : 1 - smooth(clamp(1 - (p.drawEnd - p.t) / Math.max(0.01, w.draw), 0, 1)), small = w.cls === 'knife' || w.cls === 'nade' || id === 'c4';
+    const base: V3 = dual ? [0.0, -0.15, -0.46] : pistol ? [0.105, -0.148, -0.47] : small ? [0.13, -0.13, -0.34] : [0.105, -0.142, -0.36];
+    base[0] += S.vmX * 0.012; base[1] += (S.vmZ + 1) * 0.012; base[2] -= S.vmY * 0.014;
+    const rl = p.reloadEnd > 0 ? (w.shellReload ? 0.5 : clamp(1 - (p.reloadEnd - p.t) / w.reload, 0, 1)) : 0, tilt = rl ? smooth(clamp(Math.min(rl / 0.15, (1 - rl) / 0.15), 0, 1)) : tw * 0.8;
+    const ins = hump(this.look, 0, 0.45, 2.3, 2.8) * (rl || p.zoom ? 0 : 1), turn = this.look < 3 ? hump(this.look, 0.1, 0.6, 1.15, 1.6) - hump(this.look, 1.15, 1.6, 2.2, 2.7) : 0;
+    this.rig.position.set(lerp(base[0], 0, a) + Math.sin(this.bob) * 0.0085 * mv - sxl - ins * 0.05, lerp(base[1], -this.gun.sight - 0.001, a) - Math.abs(Math.cos(this.bob)) * 0.0075 * mv + this.sy - draw * 0.2 - this.land * 0.022 - this.air + tilt * 0.022 - p.crouch * 0.006 * (1 - a) + ins * 0.03, lerp(base[2], -0.25, a) + this.kick * 0.028 * heavy * (1 - a * 0.4));
+    this.rig.rotation.set(this.kick * 0.045 * heavy * (1 - a * 0.75) - draw * 0.7 + tilt * 0.3 + this.sy * 1.4 + ins * 0.12, sxl * 2 + (1 - a) * 0.035 + turn * 0.75, this.roll * this.kick * 0.09 + tilt * 0.42 + sxl * 1.4 - mv * 0.02 + turn * 0.7);
+    if (w.cls === 'knife') { const s = clamp(this.swing / (this.heavy ? 0.5 : 0.32), 0, 1), q = Math.sin(s * Math.PI), side = this.shots % 2 && !this.heavy ? -0.6 : 1; if (this.heavy) { this.rig.position.z -= q * 0.24; this.rig.position.x -= q * 0.07; this.rig.rotation.x += q * 0.25; } else { this.rig.rotation.y += q * 1.05 * side; this.rig.rotation.x -= q * 0.5; this.rig.position.x -= q * 0.16; this.rig.position.z -= q * 0.12; } }
+    if (w.cls === 'nade' && (p.pin || p.throwAt)) { const q = p.throwAt ? clamp(1 - (p.throwAt - p.t) / 0.12, 0, 1) : 0, low = 1 - p.nadeStr; this.rig.rotation.x += (0.5 - q * 1.5) * (1 - low * 0.6); this.rig.position.z += 0.05 - q * 0.22; this.rig.position.y -= low * 0.05; }
+
+    // recarga: a mão esquerda tira e devolve o pente e puxa o ferrolho no fim
+    const g = this.gun, fore = g.fore, m = g.mag, bull = w.id === 'famas' || w.id === 'aug'; let lx = fore.x, ly = fore.y, lz = fore.z, rack = 0; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0);
+    if (rl && w.shellReload) { const c = (p.t * (1 / Math.max(0.3, w.reload))) % 1, k = Math.sin(c * Math.PI); lx = -0.01; ly = -0.02 - k * 0.12; lz = -0.06 + k * 0.08; }
+    else if (rl) {
+      const o = hump(rl, 0.14, 0.3, 0.42, 0.6), h = hump(rl, 0, 0.12, 0.62, 0.74); rack = pistol ? hump(rl, 0.78, 0.84, 0.86, 0.9) : hump(rl, 0.76, 0.83, 0.85, 0.9);
+      if (id === 'p90') m.position.set(-o * 0.12, o * 0.2, o * 0.1); else if (id === 'r8') { m.position.set(-o * 0.045, -o * 0.01, 0); } else m.position.set(-o * 0.05, -o * 0.27, bull ? o * 0.14 : o * 0.05);
+      const mz = pistol ? 0.03 : bull ? 0.1 : -0.1, my = id === 'p90' ? 0.07 : pistol ? -0.08 : -0.07; lx = lerp(lx, -0.05 * o, h); ly = lerp(ly, my + (id === 'p90' ? o * 0.2 : -o * 0.27), h); lz = lerp(lz, mz + o * 0.08, h);
+      const reach = hump(rl, 0.7, 0.78, 0.88, 0.96); lx = lerp(lx, 0.01, reach); ly = lerp(ly, pistol ? 0.03 : 0.045, reach); lz = lerp(lz, (pistol ? 0.03 : 0.05) + rack * 0.05, reach);
+    }
+    // silenciador: gira, sai e volta
+    g.sil.visible = st ? (bare ? st < 0.62 : st > 0.3) : !bare; g.sil.position.z = st ? -(bare ? smooth(clamp((st - 0.3) / 0.3, 0, 1)) : 1 - smooth(clamp((st - 0.3) / 0.3, 0, 1))) * 0.16 : 0; g.sil.rotation.z = st ? st * 14 : 0;
+    if (tw) { lx = lerp(lx, 0, tw); ly = lerp(ly, g.bare.y - 0.01, tw); lz = lerp(lz, g.bare.z - 0.07 + g.sil.position.z, tw); }
+    this.l.position.set(lx, ly, lz); this.l.visible = !small && !dual; this.r.visible = id !== 'c4';
+    if (pistol && !rl && !tw) { this.l.position.set(-0.012, -0.045, 0.004); this.l.rotation.set(0.25, 0, 0.5); } else this.l.rotation.set(0, 0, 0);
+
+    // ferrolho, telha e tambor
+    const sl = g.slide, manual = w.bolt || pump, cyc = manual ? clamp((this.slideT - 0.28) / 0.62, 0, 1) : clamp(this.slideT / 0.075, 0, 1), trav = pump ? 0.08 : w.bolt ? 0.07 : pistol ? 0.035 : 0.03, empty = pistol && gunState?.mag === 0 && !w.alt?.startsWith('fan') ? 0.03 : 0;
+    const zs = id === 'r8' ? 0 : Math.max(Math.sin(cyc * Math.PI) * trav, empty * (rack || rl > 0.8 ? 0 : 1), rack * trav);
+    const alt = this.shots % 2 === 1; sl.position.z = dual && !alt ? empty : zs; sl.rotation.z = 0;
+    if (id === 'r8') { const c = p.cock ? clamp((p.t - p.cock) / 0.2, 0, 1) : 0; sl.position.set(0, -c * 0.006, c * 0.012); }
+    if (w.bolt) { const k = Math.sin(cyc * Math.PI); this.r.position.set(k * 0.03, k * 0.075, -k * 0.03); } else this.r.position.set(0, 0, 0);
+    if (pump) this.l.position.z += sl.position.z;
+    if (this.twin) {
+      const y = rl ? Math.sin(clamp(rl, 0, 1) * Math.PI) * -0.12 : 0; g.root.position.set(0.12, y, 0); this.r.position.set(0.12, y, 0); this.twin.root.position.set(-0.12, y, 0); this.r2.position.set(-0.12, y, 0);
+      this.twin.slide.position.z = alt ? empty : zs; g.root.rotation.set(alt ? this.kick * 0.09 : 0, 0.03, 0); this.twin.root.rotation.set(alt ? 0 : this.kick * 0.09, -0.03, 0); g.mag.position.set(0, 0, 0);
+    }
+
+    this.sun.intensity += (lerp(0.35, 2.6, lit) - this.sun.intensity) * e(8); this.hemi.intensity = lerp(0.7, 1, lit); this.scene.environmentIntensity = lerp(0.55, 0.95, lit);
+    this.flip.updateMatrixWorld(true); const from = this.twin && !alt ? this.twin : g; this.muzzle.copy(bare ? from.bare : from.muzzle).applyMatrix4(from.root.matrixWorld);
+    this.flashT -= dt; this.flash.visible = this.flashT > 0; this.flash.position.copy(this.muzzle); this.flash.rotation.set(this.rig.rotation.x, this.rig.rotation.y, Math.random() * 6); this.flash.scale.setScalar((0.8 + Math.random() * 0.6) * (a > 0.5 ? 0.5 : 1));
+    this.rig.visible = p.alive && !(w.scope === 'full' && p.zoom > 0) && this.ads < 0.6;
   }
+  private screw = 0; private screwId = ''; private wasBare = false;
 }

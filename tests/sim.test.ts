@@ -5,18 +5,20 @@ import { World } from '../src/shared/world.ts';
 import { Nav } from '../src/shared/nav.ts';
 import { Match } from '../src/shared/match.ts';
 import { Bot } from '../src/shared/bot.ts';
-import { newPlayer, stepPlayer, type Cmd } from '../src/shared/player.ts';
-import { Btn, DT, HULL, STAND_H } from '../src/shared/constants.ts';
+import { makeGun, newPlayer, stepPlayer, type Cmd, type PlayerState, type StepCtx } from '../src/shared/player.ts';
+import { Btn, DT, HULL, STAND_H, U } from '../src/shared/constants.ts';
 import { len2d, v3 } from '../src/shared/math.ts';
 import { armorSplit, traceBullet, bulletDamage, joints } from '../src/shared/combat.ts';
-import { WEAPONS } from '../src/shared/weapons.ts';
+import { RECOIL_X, RECOIL_Y, WEAPONS, WEAPON_LIST } from '../src/shared/weapons.ts';
+import { SPRAY, SPRAY_DEG } from '../src/shared/spray/data.ts';
+import { stepNade, throwNade } from '../src/shared/nades.ts';
 import type { ModeId } from '../src/shared/modes.ts';
 
 const cmd = (seq: number, b: number): Cmd => ({ seq, b, yaw: 0, pitch: 0, sel: '', rt: 0 });
 const flat = () => new World([]);
 
 for (const id of MAP_IDS) test(`mapa ${id}: nascimentos livres, sem visão direta, tudo alcançável`, () => {
-  const m = getMap(id), w = new World(m.solids), nav = new Nav(w, m);
+  const m = getMap(id), w = new World(m.solids, m.ladders), nav = new Nav(w, m);
   const all = [...m.spawns.flat(), ...m.bombSpawns.flat(), ...m.dmSpawns];
   for (const s of all) {
     const c = v3(s.x, s.y + 0.02 + STAND_H / 2, s.z);
@@ -29,15 +31,92 @@ for (const id of MAP_IDS) test(`mapa ${id}: nascimentos livres, sem visão diret
   for (const s of m.sites) assert.ok(nav.path(all[0], v3((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2)), `ponto ${s.name}`);
 });
 
-test('movimento: velocidade máxima e altura do pulo iguais às do CS', () => {
-  const m = getMap('ringue'), w = new World([{ ...m.solids[0] }]), p = newPlayer(1, 'x', 0);
-  p.alive = true; p.pos = v3(0, 0.001, 9);
-  let i = 1;
-  for (; i < 90; i++) stepPlayer(p, cmd(i, Btn.FWD), w, DT, {});
-  assert.ok(Math.abs(len2d(p.vel) - 6.35) < 0.1, `velocidade ${len2d(p.vel)}`);
-  p.vel = v3(); const y0 = p.pos.y; let top = 0;
-  for (let k = 0; k < 60; k++) { stepPlayer(p, cmd(i++, k ? 0 : Btn.JUMP), w, DT, {}); top = Math.max(top, p.pos.y - y0); }
-  assert.ok(Math.abs(top - 1.447) < 0.05, `pulo ${top}`);
+const arena = () => new World([{ ...getMap('ringue').solids[0], verts: getMap('ringue').solids[0].verts.map((v) => v3(v.x * 9, v.y, v.z * 9)) }]);
+const dude = (id = 'knife') => {
+  const p = newPlayer(1, 'x', 0); p.alive = true; p.pos = v3(0, 0.001, 0);
+  if (id !== 'knife') { const w = WEAPONS[id]; p.guns[w.slot - 1] = makeGun(id); p.slot = w.slot; }
+  return p;
+};
+/** Roda `n` ticks com os botões dados. */
+const run = (p: PlayerState, w: World, n: number, b: number | ((i: number) => number), yaw: (i: number) => number = () => 0, ctx: StepCtx = {}) => {
+  for (let i = 0; i < n; i++) stepPlayer(p, { ...cmd(i + 1, typeof b === 'number' ? b : b(i)), yaw: yaw(i) }, w, DT, ctx);
+};
+const ups = (p: PlayerState) => len2d(p.vel) / U;
+
+test('movimento: velocidades e altura do pulo iguais às do CS:GO', () => {
+  const w = arena(), p = dude();
+  run(p, w, 90, Btn.FWD); assert.ok(Math.abs(ups(p) - 250) < 1, `faca ${ups(p)}`);
+  run(p, w, 90, Btn.FWD | Btn.WALK); assert.ok(Math.abs(ups(p) - 130) < 2, `andando ${ups(p)}`);
+  run(p, w, 90, Btn.FWD | Btn.CROUCH); assert.ok(Math.abs(ups(p) - 85) < 2, `agachado ${ups(p)}`);
+  const ak = dude('ak47'); run(ak, w, 90, Btn.FWD); assert.ok(Math.abs(ups(ak) - 215) < 1, `AK ${ups(ak)}`);
+  const j = dude(); run(j, w, 5, 0); const y0 = j.pos.y; let top = 0;
+  for (let k = 0; k < 60; k++) { run(j, w, 1, k ? 0 : Btn.JUMP); top = Math.max(top, j.pos.y - y0); }
+  assert.ok(Math.abs(top / U - 55.8) < 1.5, `pulo ${top / U}`);
+});
+
+test('movimento: contra-strafe para bem antes de soltar a tecla', () => {
+  const stop = (b: number) => { const w = arena(), p = dude('ak47'); run(p, w, 90, Btn.RIGHT); let n = 0; while (p.vel.x > 0.34 * 215 * U && n < 60) { run(p, w, 1, b); n++; } return n; };
+  const counter = stop(Btn.LEFT), loose = stop(0);
+  assert.ok(counter < loose * 0.7, `contra ${counter} ticks, soltando ${loose}`);
+});
+
+test('movimento: air strafe ganha velocidade e o chão devolve a 1,1x', () => {
+  const w = arena(), p = dude(); run(p, w, 64, Btn.FWD);
+  run(p, w, 40, (i) => (i === 0 ? Btn.JUMP | Btn.FWD : Btn.RIGHT), (i) => -i * 0.035);
+  assert.ok(ups(p) > 262, `no ar ${ups(p)}`);
+  const h = dude(); run(h, w, 64, Btn.FWD); run(h, w, 200, Btn.FWD | Btn.JUMP);
+  assert.ok(h.onGround, 'segurar pulo não pode pular sozinho');
+});
+
+test('movimento: pular seguido cansa (stamina) e apertar agachar várias vezes também', () => {
+  const w = arena(), p = dude(); run(p, w, 5, 0);
+  const apex = () => { const y0 = p.pos.y; let top = 0; run(p, w, 1, Btn.JUMP); while (!p.onGround) { run(p, w, 1, 0); top = Math.max(top, p.pos.y - y0); } return top; };
+  const a = apex(), b = apex(); assert.ok(b < a * 0.85, `primeiro ${a}, segundo ${b}`);
+  const time = (spam: number) => { const q = dude(); run(q, w, 5, 0); for (let i = 0; i < spam; i++) { run(q, w, 2, Btn.CROUCH); run(q, w, 2, 0); } let n = 0; while (q.crouch < 1 && n < 400) { run(q, w, 1, Btn.CROUCH); n++; } return n; };
+  assert.ok(time(0) >= 9 && time(0) <= 13, `agachar ${time(0)} ticks`); assert.ok(time(4) > time(0) * 1.8, `cansado ${time(4)} ticks`);
+});
+
+test('escada: sobe olhando para cima', () => {
+  const m = getMap('porto'), w = new World(m.solids, m.ladders), l = m.ladders[0], p = dude();
+  p.pos = v3(l.min.x + l.facing.x * 0.45, 0.01, (l.min.z + l.max.z) / 2);
+  run(p, w, 110, Btn.FWD, () => (l.facing.x < 0 ? -Math.PI / 2 : Math.PI / 2)); // pitch 0: reto
+  assert.ok(p.pos.y > 2.5, `altura ${p.pos.y}`);
+});
+
+test('jogadores são sólidos', () => {
+  const w = arena(), p = dude(); run(p, w, 90, Btn.FWD, () => 0, { others: [{ pos: v3(0, 0, -3), crouch: 0 }] });
+  assert.ok(p.pos.z > -3 + HULL * 2 - 0.01, `atravessou: ${p.pos.z}`);
+});
+
+test('granadas: força do arremesso, impulso da corrida e quique', () => {
+  const w = arena(), fly = (str: number, vel = v3()) => { const n = throwNade(w, v3(0, 1.6, 0), 0, 0, vel, str); let i = 0; while (!stepNade(w, n).floor && i++ < 400); return -n.pos.z; };
+  const far = fly(1), mid = fly(0.5), near = fly(0), boost = fly(1, v3(0, 0, -6.35));
+  assert.ok(far > mid && mid > near && near > 1, `${far} ${mid} ${near}`); assert.ok(boost > far * 1.3, `correndo ${boost}`);
+  const n = throwNade(w, v3(0, 1.6, 0), 0, 0, v3(), 1); let t = 0; while (!n.rest && t < 640) { stepNade(w, n); t++; }
+  assert.ok(n.rest && n.pos.y < 0.1, `não parou em ${t} ticks`);
+});
+
+test('recuo: a rajada da AK segue a tabela do spray.training com o ajuste de 80% / 85%', () => {
+  const w = arena(), p = dude('ak47'), last = SPRAY.ak47!.spray[29]; run(p, w, 70, 0);
+  let n = 0, up = 0; run(p, w, 200, Btn.FIRE, () => 0, { onShot: () => { n++; if (n === 29) up = p.py; } });
+  assert.equal(n, 30); assert.ok(Math.abs(up - last[1] * SPRAY_DEG * RECOIL_Y) < 0.05, `subiu ${up}`);
+  assert.ok(Math.abs(WEAPONS.ak47.pattern[14][0] - 164 * SPRAY_DEG * RECOIL_X) < 1e-9);
+});
+
+test('rajada, revólver e Zeus', () => {
+  const w = arena(), shots = (id: string, b: (i: number) => number, n: number) => { const p = dude(id); if (id === 'zeus') { p.zeus = true; p.slot = 5; } run(p, w, 90, 0); let k = 0; run(p, w, n, b, () => 0, { onShot: () => { k++; } }); return k; };
+  assert.equal(shots('famas', (i) => (i === 0 ? Btn.ALT : i > 20 ? Btn.FIRE : 0), 60), 3);
+  assert.equal(shots('glock', (i) => (i === 0 ? Btn.ALT : i > 20 ? Btn.FIRE : 0), 60), 3);
+  assert.equal(shots('r8', () => Btn.FIRE, 11), 0); assert.equal(shots('r8', () => Btn.FIRE, 16), 1); assert.equal(shots('r8', () => Btn.ALT, 2), 1);
+  assert.equal(shots('zeus', (i) => (i % 2 ? Btn.FIRE : 0), 60), 1);
+});
+
+test('duelo grátis: colete, capacete e qualquer arma sem gastar', () => {
+  const map = getMap('ringue'), m = new Match({ map, mode: 'duelo' }), a = m.addPlayer('a', 0), b = m.addPlayer('b', 1);
+  for (const c of [a, b]) { assert.equal(c.p.armor, 100); assert.ok(c.p.helmet); }
+  for (const w of WEAPON_LIST) if (!['knife', 'nade'].includes(w.cls)) { assert.ok(m.buy(a, w.id), w.id); assert.equal(a.p.money, 800); }
+  const eco = new Match({ map, mode: 'duelo', economy: true }), c = eco.addPlayer('c', 0); eco.addPlayer('d', 1);
+  assert.equal(c.p.armor, 0); assert.ok(!eco.buy(c, 'awp'));
 });
 
 test('dano: AK mata com um tiro na cabeça; M4A1-S contra capacete não', () => {
@@ -47,11 +126,11 @@ test('dano: AK mata com um tiro na cabeça; M4A1-S contra capacete não', () => 
     assert.equal(r.hit?.part, 'head');
     return armorSplit(bulletDamage(w, r.hit!), w.armorPen, 'head', 100, true)[0];
   };
-  assert.ok(shot('ak47') >= 100); assert.ok(shot('algoz') >= 100); assert.ok(shot('m4') < 100);
+  assert.ok(shot('ak47') >= 100); assert.ok(shot('awp') >= 100); assert.ok(shot('m4a1s') < 100); assert.ok(shot('m4a4') < 100);
 });
 
 for (const mode of ['duelo', 'bomba', 'mata', 'corrida'] as ModeId[]) for (const id of MAP_IDS) test(`partida completa de bots: ${mode} em ${id}`, () => {
-  const map = getMap(id), world = new World(map.solids), nav = new Nav(world, map), m = new Match({ map, mode, world, seed: 7 });
+  const map = getMap(id), world = new World(map.solids, map.ladders), nav = new Nav(world, map), m = new Match({ map, mode, world, seed: 7, economy: mode === 'bomba' });
   const a = m.addPlayer('a', 0, new Bot(nav, 'dificil', 1)), b = m.addPlayer('b', 1, new Bot(nav, 'dificil', 2));
   const n: Record<string, number> = {};
   while (m.phase !== 'over' && m.time < 2400) { m.tick(); for (const e of m.snapshot(a.p.id).ev) { const k = e.k === 'round' ? `round:${e.reason}` : e.k; n[k] = (n[k] ?? 0) + 1; } b.outbox = []; }

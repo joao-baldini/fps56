@@ -1,8 +1,9 @@
-import { Btn, DT } from './constants.ts';
+import { Btn, DT, U } from './constants.ts';
 import { type Vec3, v3, angDiff, anglesTo, clamp, clone, dirFrom, dist, dist2d, dot, len2d, mad, normalize, rng, scale, sub, DEG } from './math.ts';
 import { joints } from './combat.ts';
 import { activeGun, activeWeapon, eyePos, inaccuracy, type Cmd } from './player.ts';
 import type { NadeId } from './weapons.ts';
+import { stepNade, throwNade } from './nades.ts';
 import type { Brain, Client, Match } from './match.ts';
 import type { Nav } from './nav.ts';
 
@@ -80,9 +81,10 @@ export class Bot implements Brain {
     this.site = Math.floor(this.r() * Math.max(1, m.map.sites.length));
     this.buyAt = m.time + 0.6 + this.r() * 1.5; this.bought = false;
     this.slow = this.r() < 0.25;
-    if (m.mode.freeBuy) {
-      const pool = ['ak47', 'm4', 'algoz', 'nevoa', 'ak47', 'espectro', 'ssg', 'awp'];
-      c.pref.guns = [pool[Math.floor(this.r() * pool.length)], 'deagle'];
+    if (m.free) {
+      const pick = (l: string[]) => l[Math.floor(this.r() * l.length)];
+      c.pref.guns = [pick(['ak47', 'ak47', 'm4a4', 'm4a1s', 'm4a1s', 'galil', 'famas', 'aug', 'sg553', 'mp9', 'p90', 'ssg08', 'awp']), pick(['deagle', 'usp', 'glock', 'p250', 'fiveseven', 'tec9'])];
+      c.pref.nades = (['flash', 'he', 'smoke', 'molotov'] as NadeId[]).filter(() => this.r() < this.sk.nade + 0.2);
     }
   }
 
@@ -90,20 +92,20 @@ export class Bot implements Brain {
 
   private shop(m: Match, c: Client): void {
     this.bought = true;
-    if (!m.mode.economy) return;
+    if (m.free || m.mode.ladder) return;
     const p = c.p, buy = (i: string) => m.buy(c, i);
     const r = this.r();
     if (!p.guns[0]) {
       if (p.money >= 6200 && r < 0.3) buy('awp');
-      else if (p.money >= 3900) buy(['ak47', 'm4', 'algoz', 'nevoa'][Math.floor(this.r() * 4)]);
-      else if (p.money >= 3300 && r < 0.6) buy('sentinela');
-      else if (p.money >= 2700 && r < 0.75) buy(['ssg', 'espectro', 'mp9'][Math.floor(this.r() * 3)]);
-      else if (p.money >= 2100 && m.round > 1 && r < 0.6) buy(this.r() < 0.6 ? 'mp9' : 'pampa');
-      else if (p.money >= 800 && r < 0.35) buy(this.r() < 0.5 ? 'deagle' : 'delegado');
+      else if (p.money >= 3900) buy(['ak47', 'ak47', 'm4a1s', 'm4a4'][Math.floor(this.r() * 4)]);
+      else if (p.money >= 3300 && r < 0.6) buy(this.r() < 0.5 ? 'galil' : 'famas');
+      else if (p.money >= 2700 && r < 0.75) buy(['ssg08', 'galil', 'ump45'][Math.floor(this.r() * 3)]);
+      else if (p.money >= 2100 && m.round > 1 && r < 0.6) buy(this.r() < 0.6 ? 'mac10' : 'nova');
+      else if (p.money >= 800 && r < 0.35) buy(this.r() < 0.5 ? 'deagle' : 'p250');
     }
     if (p.money >= 1000) buy('helmet'); else if (p.money >= 650) buy('vest');
     if (m.mode.bomb && m.side(p.team) === 1 && p.money >= 900) buy('kit');
-    for (const n of ['flash', 'he', 'smoke', 'fire']) if (p.money > 1200 && this.r() < this.sk.nade + 0.2) buy(n);
+    for (const n of ['flash', 'he', 'smoke', 'molotov']) if (p.money > 1200 && this.r() < this.sk.nade + 0.2) buy(n);
   }
 
   // ------------------------------------------------------------- percepção
@@ -161,7 +163,7 @@ export class Bot implements Brain {
 
   /** Contra-strafe: aperta o oposto da velocidade até parar. */
   private brake(c: Client): number {
-    return len2d(c.p.vel) > 0.9 ? this.keys(-c.p.vel.x, -c.p.vel.z) : 0;
+    return len2d(c.p.vel) > 60 * U ? this.keys(-c.p.vel.x, -c.p.vel.z) : 0;
   }
 
   private follow(m: Match, c: Client): number {
@@ -279,15 +281,9 @@ export class Bot implements Brain {
     const eye = eyePos(c.p), { yaw } = anglesTo(eye, to);
     let best: number | null = null, bd = 2.6;
     for (let deg = -10; deg <= 48; deg += 4) {
-      let pos = clone(eye);
-      let vel = scale(dirFrom(yaw, deg * DEG + 0.14), 17);
-      for (let i = 0; i < 26; i++) {
-        vel.y -= 9.2 * 0.06;
-        const t = m.world.sweep(pos, mad(pos, vel, 0.06), 0.06, 0.06, 0.06, false);
-        pos = t.pos;
-        if (t.fraction < 1) { if (t.normal.y > 0.7) break; vel = scale(mad(vel, t.normal, -2 * dot(vel, t.normal)), 0.48); }
-      }
-      const d = dist(pos, to);
+      const n = throwNade(m.world, eye, yaw, deg * DEG, v3(), 1);
+      for (let i = 0; i < 45; i++) if (stepNade(m.world, n, [], DT * 2).floor) break;
+      const d = dist(n.pos, to);
       if (d < bd) { bd = d; best = deg * DEG; }
     }
     return best === null ? null : { yaw, pitch: best };
@@ -334,7 +330,7 @@ export class Bot implements Brain {
       want = anglesTo(eye, aim);
       want.yaw += this.ex * DEG + p.px * DEG * sk.recoil; want.pitch += this.ey * DEG - p.py * DEG * sk.recoil;
 
-      const melee = w.cls === 'knife', close = w.cls === 'smg' || w.cls === 'shotgun' || d < 7;
+      const melee = w.cls === 'knife', close = w.cls === 'smg' || !!w.pellets || d < 7;
       const off = Math.hypot(angDiff(want.yaw, this.yaw), want.pitch - this.pitch), size = Math.atan2(this.aimHead ? 0.2 : 0.3, d);
 
       if (t > this.strafeAt) {
@@ -342,11 +338,15 @@ export class Bot implements Brain {
         this.crouchFight = d > 9 && w.auto && this.r() < 0.35;
       }
       const f = dirFrom(this.yaw, 0), side = v3(-f.z * this.strafe, 0, f.x * this.strafe);
-      if (melee) b |= this.keys(see.foe.p.pos.x - p.pos.x, see.foe.p.pos.z - p.pos.z);
+      if (melee) {
+        // preso numa quina com o alvo à vista: contorna pelo lado
+        const hung = d > 1.4 && len2d(p.vel) < 0.8;
+        b |= hung ? this.keys(side.x, side.z) : this.keys(see.foe.p.pos.x - p.pos.x, see.foe.p.pos.z - p.pos.z);
+      }
       else if (w.scope === 'full') {
         if (p.zoom === 0 && !p.rezoom && d > 6 && !(this.prevB & Btn.ALT)) b |= Btn.ALT;
-        b |= p.t < p.nextFire - 0.35 ? this.keys(side.x, side.z) : this.brake(c);
-      } else if (close) b |= this.keys(side.x + (w.cls === 'shotgun' ? f.x * 1.5 : 0), side.z + (w.cls === 'shotgun' ? f.z * 1.5 : 0));
+        b |= p.t < p.nextFire - 0.35 && w.bolt ? this.keys(side.x, side.z) : this.brake(c);
+      } else if (close) b |= this.keys(side.x + (w.pellets ? f.x * 1.5 : 0), side.z + (w.pellets ? f.z * 1.5 : 0));
       else {
         const shooting = t > this.pauseUntil;
         b |= shooting && this.r() < sk.stop ? this.brake(c) : this.keys(side.x, side.z);
@@ -385,7 +385,7 @@ export class Bot implements Brain {
           this.nadeCheck = t + 1.5;
           const at = this.known, dk = at ? dist2d(at, p.pos) : 0;
           if (at && t - this.knownAt < 4 && dk > 8 && dk < 24 && this.r() < sk.nade) {
-            const kind = (['he', 'fire', 'flash', 'smoke'] as NadeId[]).find((k) => p.nades[k] > 0), s = kind && this.solveThrow(m, c, at);
+            const kind = (['he', 'molotov', 'flash', 'smoke'] as NadeId[]).find((k) => p.nades[k] > 0), s = kind && this.solveThrow(m, c, at);
             if (kind && s) this.throwing = { ...s, kind, until: t + 3 };
           }
         }

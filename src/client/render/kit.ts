@@ -1,8 +1,29 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export type Finish = 'metal' | 'matte' | 'glow';
+export type Finish = 'metal' | 'matte' | 'glow' | 'steel' | 'poly' | 'wood';
+
+/** Grão procedural na superfície, em coordenadas do próprio objeto: escovado no aço, poroso no polímero, veios na madeira. */
+function grained(o: THREE.MeshStandardMaterialParameters, freq: [number, number, number], amount: number, rough: number): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vObj;
+      float gh(vec3 p){return fract(sin(dot(p,vec3(41.3,289.1,97.7)))*43758.5);}
+      float gn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(gh(i),gh(i+vec3(1,0,0)),f.x),mix(gh(i+vec3(0,1,0)),gh(i+vec3(1,1,0)),f.x),f.y),mix(mix(gh(i+vec3(0,0,1)),gh(i+vec3(1,0,1)),f.x),mix(gh(i+vec3(0,1,1)),gh(i+1.),f.x),f.y),f.z);}
+      float grain(){vec3 q=vObj*vec3(${freq.map((x) => x.toFixed(1)).join()});float k=clamp(1.6-length(fwidth(q)),0.,1.);return (gn(q)*.6+gn(q*2.7)*.4-.5)*k;}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat gr=grain();diffuseColor.rgb*=1.+gr*${amount.toFixed(2)};`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+gr*${rough.toFixed(2)},.05,1.);`);
+  };
+  m.customProgramCacheKey = () => `grao${freq.join()}${amount}${rough}`;
+  return m;
+}
+
 export const FINISH: Record<Finish, THREE.Material> = {
+  steel: grained({ roughness: 0.4, metalness: 0.72 }, [900, 900, 90], 0.22, 0.3),
+  poly: grained({ roughness: 0.68, metalness: 0.05 }, [900, 900, 900], 0.2, 0.25),
+  wood: grained({ roughness: 0.52, metalness: 0 }, [420, 420, 26], 0.75, 0.2),
   metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 }),
   matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
@@ -11,7 +32,7 @@ type V3 = [number, number, number];
 
 /** Monta modelos a partir de peças simples e junta tudo em uma malha por acabamento. */
 export class Kit {
-  private bins: Record<Finish, THREE.BufferGeometry[]> = { metal: [], matte: [], glow: [] };
+  private bins: Record<Finish, THREE.BufferGeometry[]> = { metal: [], matte: [], glow: [], steel: [], poly: [], wood: [] };
   private s: number;
   constructor(s = 1) { this.s = s; }
 
@@ -36,8 +57,9 @@ export class Kit {
   }
   limb(a: V3, b: V3, r: number, color: number): this { return this.rod(a, b, r, r, color, 'matte', 10).ball(r, a, color, [1, 1, 1], 'matte', 10).ball(r, b, color, [1, 1, 1], 'matte', 10); }
   /** Silhueta lateral [frente, altura] extrudada na largura, com chanfro. Frente = -Z. */
-  side(pts: [number, number][], w: number, color: number, f: Finish = 'metal', bevel = 0.35, x = 0): this {
-    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b))), { depth: w - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1, curveSegments: 4 });
+  side(pts: [number, number][], w: number, color: number, f: Finish = 'metal', bevel = 0.35, x = 0, holes: [number, number][][] = []): this {
+    const v = (l: [number, number][]) => l.map(([a, b]) => new THREE.Vector2(a, b)), sh = new THREE.Shape(v(pts)); for (const h of holes) sh.holes.push(new THREE.Path(v(h)));
+    const g = new THREE.ExtrudeGeometry(sh, { depth: w - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, bevelOffset: -bevel * 0.5, curveSegments: 4 });
     g.translate(0, 0, -(w - bevel * 2) / 2).rotateY(Math.PI / 2).translate(x, 0, 0); return this.add(g, color, f);
   }
   /** Mira aberta: moldura vazada centrada em (0, y), para enxergar o alvo através dela. */
@@ -46,9 +68,14 @@ export class Kit {
     return this.box(r * 2 + t * 2, t, L, [0, y + r + t / 2, z], color, 'metal').box(r * 2 + t * 2, t, L, [0, y - r - t / 2, z], color, 'metal').box(t, r * 2, L, [r + t / 2, y, z], color, 'metal').box(t, r * 2, L, [-r - t / 2, y, z], color, 'metal');
   }
   tube(f0: number, f1: number, y: number, r: number, color: number, f: Finish = 'metal', r1 = r, x = 0): this { return this.rod([x, y, -f0], [x, y, -f1], r, r1, color, f, 14); }
+  /** Tubo oco, para olhar através dele. */
+  ring(f0: number, f1: number, y: number, r: number, t: number, color: number, f: Finish = 'steel', x = 0): this {
+    const p = [[r, f0], [r + t, f0], [r + t, f1], [r, f1], [r, f0]].map(([a, b]) => new THREE.Vector2(a, b));
+    return this.add(new THREE.LatheGeometry(p, 24).toNonIndexed().rotateX(-Math.PI / 2).translate(x, y, 0), color, f);
+  }
   build(): THREE.Group {
     const o = new THREE.Group();
-    for (const k of ['metal', 'matte', 'glow'] as Finish[]) if (this.bins[k].length) {
+    for (const k of Object.keys(this.bins) as Finish[]) if (this.bins[k].length) {
       const g = mergeGeometries(this.bins[k])!; g.scale(this.s, this.s, this.s); const m = new THREE.Mesh(g, FINISH[k]); m.castShadow = true; o.add(m);
     }
     return o;

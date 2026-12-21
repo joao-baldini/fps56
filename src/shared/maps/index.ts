@@ -41,7 +41,7 @@ function poeira(): GameMap {
   const s = [sp(-17, 15, -0.6), sp(-14, 16, -0.6), sp(-19, 13, -0.4)];
   return {
     id: 'poeira', name: 'Poeira', place: 'Vila no deserto', blurb: 'Três rotas, meio perigoso e corredores longos.', theme: DAY,
-    solids: b.solids, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, [sp(8.2, -7, 2.4), sp(5, -5, 2.4)]],
+    solids: b.solids, ladders: b.ladders, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, [sp(8.2, -7, 2.4), sp(5, -5, 2.4)]],
     dmSpawns: [...s, ...s.map(flip), sp(-19, -7, -2.6), sp(19, 7, 0.5), sp(-3, 7, 0), sp(3, -7, Math.PI)],
     sites: [{ name: 'A', x0: -21, z0: -17, x1: -12, z1: -9, y: 0 }, { name: 'B', x0: 12, z0: 9, x1: 21, z1: 17, y: 0 }], bounds: [-24, -20, 24, 20],
   };
@@ -55,6 +55,7 @@ function porto(): GameMap {
   b.twice((m, f) => {
     const k = (x: number, z: number, along: 'x' | 'z', t: number, y = 0) => { const [a, d] = m(x, z); b.container(a, y, d, along, t); };
     k(-8, -7, 'x', f ? 0x3c8f6a : 0xd9a126); k(-9, 5, 'z', f ? 0xb8412f : 0x2f6f9f); k(-6, 11, 'x', 0x7a8790); k(-6, 11, 'x', 0xe2e4e0, 2.62); k(-13.5, 0, 'z', 0x7a8790);
+    const [ex, ez] = m(-11.08, -7), s0 = f ? 1 : -1; b.ladder(ex, 0, ez, 2.6, s0, 0);
     const [x, z] = m(-4.5, 1); b.crate(x, 0, z, 1.3); const [x2, z2] = m(-2, -10); b.crate(x2, 0, z2, 1.3, 0.2);
     const [x3, z3] = m(-14, -12); b.crate(x3, 0, z3, 1.5); const [x4, z4] = m(3, -14); b.barrel(x4, z4, 0x2d62a8);
     const [lx, lz] = m(-19, -15); b.prop('lamp', lx, 0, lz, 0, 1);
@@ -64,7 +65,7 @@ function porto(): GameMap {
   return {
     id: 'porto', name: 'Porto', place: 'Terminal de carga', blurb: 'Contêineres, quinas fechadas e duelos de meia distância.',
     theme: { ...DAY, sunDir: v3(0.45, 0.6, 0.5), zenith: 0x5c93bd, horizon: 0xdfe8ea, haze: 0xe8ecea, fog: 0xd5dfe3, ground: 0x7d8387 },
-    solids: b.solids, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, [sp(8, 0, Math.PI / 2), sp(10, 1.5, Math.PI / 2)]],
+    solids: b.solids, ladders: b.ladders, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, [sp(8, 0, Math.PI / 2), sp(10, 1.5, Math.PI / 2)]],
     dmSpawns: [...s, ...s.map(flip), sp(-17, -14, -2), sp(17, 14, 1), sp(-15, 13, -1), sp(15, -13, 2)],
     sites: [{ name: 'A', x0: -6, z0: -15.5, x1: 2, z1: -9, y: 0 }, { name: 'B', x0: -2, z0: 9, x1: 6, z1: 15.5, y: 0 }], bounds: [-20, -16, 20, 16],
   };
@@ -100,7 +101,7 @@ function jardim(): GameMap {
   return {
     id: 'jardim', name: 'Jardim', place: 'Palácio à beira-mar', blurb: 'Pátio aberto, sebes baixas e a fonte no centro.',
     theme: { ...DAY, sunDir: v3(0.5, 0.8, -0.3), zenith: 0x2f7fd0, horizon: 0xdff0f4, haze: 0xf2f4ea, fog: 0xdcebee, ground: 0xcfc6b4 },
-    solids: b.solids, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, [sp(8, -6, 2.4), sp(6, -8, 2.4)]],
+    solids: b.solids, ladders: b.ladders, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, [sp(8, -6, 2.4), sp(6, -8, 2.4)]],
     dmSpawns: [...s, ...s.map(flip), sp(-19, -17, -2.4), sp(19, 17, 0.8), sp(-18, 0, -1.6), sp(18, 0, 1.6)],
     sites: [{ name: 'A', x0: -19, z0: -19, x1: -7, z1: -14, y: 0 }, { name: 'B', x0: 7, z0: 14, x1: 19, z1: 19, y: 0 }], bounds: [-22, -22, 22, 22],
   };
@@ -119,7 +120,7 @@ function ringue(): GameMap {
   return {
     id: 'ringue', name: 'Ringue', place: 'Arena de treino', blurb: 'Pequeno e direto: o contato vem em segundos.',
     theme: { ...DAY, sunDir: v3(-0.3, 0.85, 0.35), ground: 0xaab4bf, horizon: 0xe9eef2, fog: 0xe4eaee },
-    solids: b.solids, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, s.map(flip)],
+    solids: b.solids, ladders: b.ladders, props: b.props, spawns: [s, s.map(flip)], bombSpawns: [s, s.map(flip)],
     dmSpawns: [...s.slice(0, 1), flip(s[0]), sp(-12.5, -6.5, -1.9), sp(12.5, 6.5, 1.2), sp(-12.5, 6.5, -1.2), sp(12.5, -6.5, 1.9)],
     sites: [{ name: 'A', x0: -4, z0: -7.8, x1: 4, z1: -3, y: 0 }, { name: 'B', x0: -4, z0: 3, x1: 4, z1: 7.8, y: 0 }], bounds: [-14, -8, 14, 8],
   };

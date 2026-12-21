@@ -1,8 +1,10 @@
-import { DT, TICK_RATE, MAX_MONEY, Btn, STAND_H, RUN_SPEED } from './constants.ts';
+import { DT, TICK_RATE, MAX_MONEY, Btn, HULL, STAND_H, CROUCH_H, RUN_SPEED, U } from './constants.ts';
 import { type Vec3, v3, clone, dist, dist2d, dirFrom, dot, lerpV, lerpAngle, lerp, mad, normalize, rng, scale, sub, len, len2d, clamp } from './math.ts';
-import { GEAR, GUN_LADDER, NADES, NADE_MAX, WEAPONS, type NadeId, type WeaponDef } from './weapons.ts';
+import { GEAR, GUN_LADDER, NADES, NADE_MAX, NADE_TOTAL, WEAPONS, noNades, type NadeId, type WeaponDef } from './weapons.ts';
 import { armorSplit, bulletDamage, traceBullet, joints, type Part, type Pose } from './combat.ts';
 import { World } from './world.ts';
+import { newMove } from './move.ts';
+import { stepNade, throwNade, type Box, type NadeBody } from './nades.ts';
 import type { GameMap, Spawn } from './maps/builder.ts';
 import { MODES, type ModeDef, type ModeId } from './modes.ts';
 import {
@@ -16,8 +18,21 @@ import type {
 export const PLANT_TIME = 3.2;
 export const DEFUSE_TIME = 10;
 export const DEFUSE_KIT = 5;
-export const BOMB_TIME = 35;
+export const BOMB_TIME = 40;
+const BUY_TIME = 20;
+const SMOKE_R = 144 * U, SMOKE_TIME = 18;
 const POST_TIME = 5;
+
+/** Há fumaça grossa entre dois pontos? */
+export function smoked(zones: ZoneInfo[], time: number, a: Vec3, b: Vec3): boolean {
+  const d = sub(b, a), L = len(d) || 1;
+  for (const s of zones) {
+    if (s.kind !== 'smoke' || time - s.start < 0.35) continue;
+    const k = clamp(dot(sub(s.pos, a), d) / (L * L), 0, 1);
+    if (dist(mad(a, d, k), s.pos) < s.r * 0.86) return true;
+  }
+  return false;
+}
 
 interface Hist extends Pose { tick: number }
 export interface Noise { pos: Vec3; r: number; pid: number; kind: 'step' | 'shot' | 'other' }
@@ -35,17 +50,19 @@ export interface Client {
   respawnAt: number;
   protUntil: number;
   blindUntil: number;
-  pref: { guns: [string | null, string]; nades: NadeId[] };
+  /** Kit escolhido quando a compra é grátis: volta sozinho em toda rodada. */
+  pref: { guns: [string | null, string]; nades: NadeId[]; zeus: boolean };
   ping: number;
   stride: number;
   brain?: Brain;
   outbox: GameEvent[];
 }
 
-interface NadeEnt extends NadeInfo { owner: number; born: number; fuse: number; still: number }
-interface FireEnt extends ZoneInfo { owner: number; next: number }
+interface NadeEnt extends NadeInfo, NadeBody { owner: number; born: number; next: number }
+interface DecoyEnt { id: number; pos: Vec3; owner: number; w: string; end: number; next: number; burst: number }
+interface FireEnt extends ZoneInfo { owner: number; next: number; w: string }
 
-export interface MatchOpts { map: GameMap; mode: ModeId; seed?: number; target?: number; world?: World }
+export interface MatchOpts { map: GameMap; mode: ModeId; /** Dinheiro e compra como no competitivo; sem isso tudo é grátis. */ economy?: boolean; seed?: number; target?: number; world?: World }
 
 /** Partida autoritativa. Não sabe nada de rede nem de tela: recebe comandos, devolve snapshots. */
 export class Match {
@@ -53,6 +70,8 @@ export class Match {
   readonly world: World;
   readonly mode: ModeDef;
   readonly target: number;
+  /** Tudo grátis, com colete e capacete. */
+  readonly free: boolean;
   clients = new Map<number, Client>();
   tickN = 0;
   phase: Phase = 'wait';
@@ -69,6 +88,7 @@ export class Match {
   nades: NadeEnt[] = [];
   smokes: ZoneInfo[] = [];
   fires: FireEnt[] = [];
+  decoys: DecoyEnt[] = [];
   drops: DropInfo[] = [];
   noises: Noise[] = [];
   /** Sons do tick anterior: é o que os bots escutam. */
@@ -80,9 +100,10 @@ export class Match {
 
   constructor(o: MatchOpts) {
     this.map = o.map;
-    this.world = o.world ?? new World(o.map.solids);
+    this.world = o.world ?? new World(o.map.solids, o.map.ladders);
     this.mode = MODES[o.mode];
     this.target = o.target ?? this.mode.target;
+    this.free = !this.mode.ladder && !(this.mode.rounds && o.economy);
     this.rand = rng(o.seed ?? 1);
   }
 
@@ -95,7 +116,7 @@ export class Match {
     const p = newPlayer(id, name, team, !!brain);
     const c: Client = {
       p, queue: [], last: { seq: 0, b: 0, yaw: 0, pitch: 0, sel: '', rt: 0 }, credit: 0, hist: [], bought: [], respawnAt: 0, protUntil: 0, blindUntil: 0,
-      pref: { guns: ['ak47', 'deagle'], nades: [] }, ping: 0, stride: 0, brain, outbox: [],
+      pref: { guns: ['ak47', 'deagle'], nades: [], zeus: false }, ping: 0, stride: 0, brain, outbox: [],
     };
     this.clients.set(id, c);
     if (this.clients.size >= 2 && this.phase === 'wait') this.begin();
@@ -116,7 +137,7 @@ export class Match {
     this.ready.clear(); this.rematch.clear(); this.reports = [];
     for (const { p } of this.clients.values()) {
       p.money = 800; p.kills = p.deaths = p.damage = p.hsKills = p.level = 0; p.guns = [null, null]; p.alive = false;
-      p.armor = 0; p.helmet = p.kit = false; p.nades = { he: 0, flash: 0, smoke: 0, fire: 0 };
+      p.armor = 0; p.helmet = p.kit = p.zeus = false; p.nades = noNades();
     }
     if (this.mode.rounds) this.startRound();
     else {
@@ -140,15 +161,15 @@ export class Match {
   }
 
   private clearEnts(): void {
-    this.nades = []; this.smokes = []; this.fires = []; this.drops = []; this.act = null;
+    this.nades = []; this.smokes = []; this.fires = []; this.decoys = []; this.drops = []; this.act = null;
   }
 
   private place(c: Client, s: Spawn): void {
     const p = c.p;
-    p.pos = v3(s.x, s.y + 0.01, s.z); p.vel = v3(); p.yaw = s.yaw; p.pitch = 0; p.crouch = 0; p.onGround = true;
-    p.alive = true; p.hp = 100; p.slow = 0; p.land = 0; p.px = p.py = 0; p.fireInac = 0; p.recoil = 0;
+    p.pos = v3(s.x, s.y + 0.01, s.z); p.vel = v3(); p.yaw = s.yaw; p.pitch = 0; p.crouch = 0; p.onGround = true; p.mv = newMove();
+    p.alive = true; p.hp = 100; p.slow = 0; p.px = p.py = 0; p.fireInac = 0; p.recoil = 0;
     p.using = false; c.hist = []; c.blindUntil = 0;
-    this.emit({ k: 'spawn', p: p.id });
+    this.emit({ k: 'spawn', p: p.id, yaw: p.yaw });
   }
 
   private refill(p: PlayerState): void {
@@ -170,7 +191,8 @@ export class Match {
     const count = [0, 0];
     for (const c of this.clients.values()) {
       const p = c.p, sd = this.side(p.team);
-      if (!p.alive) { p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = false; p.nades = { he: 0, flash: 0, smoke: 0, fire: 0 }; }
+      if (!p.alive) { p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = p.zeus = false; p.nades = noNades(); }
+      if (this.free) this.outfit(c);
       if (!p.guns[1]) p.guns[1] = makeGun(this.mode.bomb && sd === 0 ? 'glock' : 'usp');
       this.refill(p);
       const list = (this.mode.bomb ? this.map.bombSpawns : this.map.spawns)[sd];
@@ -186,6 +208,14 @@ export class Match {
     this.setPhase('freeze', this.mode.freeze);
   }
 
+  /** Kit completo de graça: armas escolhidas, colete, capacete e, na defesa, o kit de desarme. */
+  private outfit(c: Client): void {
+    const p = c.p;
+    p.guns = [c.pref.guns[0] ? makeGun(c.pref.guns[0]) : null, makeGun(c.pref.guns[1])];
+    p.nades = noNades(); for (const n of c.pref.nades) p.nades[n]++;
+    p.zeus = c.pref.zeus; p.armor = 100; p.helmet = true; p.kit = this.mode.bomb && this.side(p.team) === 1;
+  }
+
   private spawnDm(c: Client): void {
     const p = c.p;
     const foes = [...this.clients.values()].filter((o) => o !== c && o.p.alive);
@@ -198,12 +228,7 @@ export class Match {
       }
       if (sc > bs) { bs = sc; best = s; }
     }
-    p.nades = { he: 0, flash: 0, smoke: 0, fire: 0 }; p.armor = 100; p.helmet = true;
-    if (this.mode.ladder) this.giveLadder(p);
-    else {
-      p.guns = [c.pref.guns[0] ? makeGun(c.pref.guns[0]) : null, makeGun(c.pref.guns[1])];
-      for (const n of c.pref.nades) p.nades[n]++;
-    }
+    if (this.mode.ladder) { p.nades = noNades(); p.zeus = false; p.armor = 100; p.helmet = true; this.giveLadder(p); } else this.outfit(c);
     this.place(c, best);
     p.slot = bestSlot(p); p.nade = ''; equip(p);
     c.protUntil = this.time + 1.2;
@@ -220,23 +245,30 @@ export class Match {
 
   canBuy(c: Client): boolean {
     if (this.phase === 'over' || this.mode.ladder) return false;
-    if (this.mode.freeBuy) return true;
-    if (!c.p.alive) return false;
+    if (!this.mode.rounds) return true;
+    if (!c.p.alive) return this.free;
     if (this.phase === 'freeze') return true;
-    if (this.phase !== 'live' || this.time - this.liveAt > 12) return false;
+    if (this.phase !== 'live' || this.time - this.liveAt > BUY_TIME) return false;
     const list = (this.mode.bomb ? this.map.bombSpawns : this.map.spawns)[this.side(c.p.team)];
     return list.some((s) => dist2d(s, c.p.pos) < 6);
   }
 
   buy(c: Client, item: string): boolean {
-    const p = c.p, free = this.mode.freeBuy;
+    const p = c.p, free = this.free;
     if (!this.canBuy(c)) return false;
     const w = WEAPONS[item], g = GEAR.find((x) => x.id === item);
+    if (item === 'zeus') {
+      if (p.zeus && p.alive) return false;
+      if (free) { c.pref.zeus = true; if (p.alive) p.zeus = true; return true; }
+      if (p.money < w.price) return false;
+      p.money -= w.price; p.zeus = true; c.bought.push(item);
+      return true;
+    }
     if (w && w.cls !== 'knife' && w.cls !== 'nade') {
       const i = w.slot - 1;
       if (free) {
         if (w.slot === 1) c.pref.guns[0] = item; else c.pref.guns[1] = item;
-        if (p.alive) { p.guns[i] = makeGun(item); p.slot = w.slot; equip(p); }
+        if (p.alive && (p.guns[i]?.id !== item || this.mode.dm)) { p.guns[i] = makeGun(item); p.slot = w.slot; p.nade = ''; equip(p); }
         return true;
       }
       if (p.guns[i]?.id === item) return false;
@@ -250,9 +282,14 @@ export class Match {
       return true;
     }
     if (w?.cls === 'nade') {
-      const k = item as NadeId, total = NADES.reduce((s, n) => s + p.nades[n], 0);
-      if (p.nades[k] >= NADE_MAX[k] || total >= 4) return false;
-      if (free) { c.pref.nades.push(k); if (p.alive) p.nades[k]++; return true; }
+      const k = item as NadeId, full = (have: (n: NadeId) => number) =>
+        have(k) >= NADE_MAX[k] || NADES.reduce((s, n) => s + have(n), 0) >= NADE_TOTAL || ((k === 'molotov' || k === 'inc') && have('molotov') + have('inc') > 0);
+      if (free) {
+        if (full((n) => c.pref.nades.filter((x) => x === n).length)) return false;
+        c.pref.nades.push(k); if (p.alive && !full((n) => p.nades[n])) p.nades[k]++;
+        return true;
+      }
+      if (full((n) => p.nades[n])) return false;
       if (p.money < w.price) return false;
       p.money -= w.price; p.nades[k]++; c.bought.push(item);
       return true;
@@ -272,9 +309,15 @@ export class Match {
 
   sell(c: Client, item: string): boolean {
     const p = c.p, w = WEAPONS[item], i = c.bought.indexOf(item);
+    if (this.free && this.canBuy(c)) {
+      const k = c.pref.nades.indexOf(item as NadeId);
+      if (k >= 0) { c.pref.nades.splice(k, 1); if (p.nades[item as NadeId] > 0) p.nades[item as NadeId]--; } else if (item === 'zeus' && c.pref.zeus) c.pref.zeus = p.zeus = false; else return false;
+      if (p.alive && ((p.slot === 4 && !p.nades[p.nade as NadeId]) || (p.slot === 5 && !p.zeus))) { p.slot = bestSlot(p); p.nade = ''; equip(p); }
+      return true;
+    }
     if (!w || i < 0 || !this.canBuy(c)) return false;
     c.bought.splice(i, 1); p.money += w.price;
-    if (w.cls === 'nade') p.nades[item as NadeId]--;
+    if (w.cls === 'nade') p.nades[item as NadeId]--; else if (item === 'zeus') p.zeus = false;
     else p.guns[w.slot - 1] = w.slot === 2 ? makeGun(this.mode.bomb && this.side(p.team) === 0 ? 'glock' : 'usp') : null;
     p.slot = bestSlot(p); p.nade = ''; equip(p);
     return true;
@@ -310,6 +353,7 @@ export class Match {
 
   private addDrop(gun: Gun | null, at: Vec3): void {
     const gnd = this.world.sweep(at, v3(at.x, at.y - 30, at.z), 0.1, 0.05, 0.1);
+    if (this.drops.length > 24) this.drops.splice(this.drops.findIndex((d) => d.gun), 1);
     this.drops.push({ id: this.nextId++, gun, pos: v3(gnd.pos.x, gnd.pos.y - 0.02, gnd.pos.z), yaw: this.rand() * 6.28 });
     if (!gun) { this.bomb.state = 'dropped'; this.bomb.pos = clone(gnd.pos); }
   }
@@ -339,7 +383,8 @@ export class Match {
   private fire(c: Client, s: Shot, rt: number): void {
     const p = c.p, w = s.weapon;
     c.protUntil = 0;
-    this.noise(p.pos, w.silenced ? 24 : 70, p.id, 'shot');
+    const quiet = !!w.silenced && !activeGun(p)?.alt;
+    this.noise(p.pos, quiet ? 24 : 70, p.id, 'shot');
     const targets = this.foes(c).map((o) => ({ id: o.p.id, pose: this.poseAt(o, rt) }));
     const acc = new Map<number, { dmg: number; hs: boolean; wall: boolean; pos: Vec3; dir: Vec3; part: Part; ar: number }>();
     for (const d of s.dirs) {
@@ -351,7 +396,7 @@ export class Match {
       o.dmg += hp; o.ar += ar; o.hs ||= r.hit.part === 'head'; o.wall ||= r.hit.wall; o.pos = r.hit.pos;
       acc.set(r.hit.id, o);
     }
-    this.emit({ k: 'shot', p: p.id, w: w.id, o: s.origin, d: s.dirs, hit: acc.size > 0 });
+    this.emit({ k: 'shot', p: p.id, w: w.id, o: s.origin, d: s.dirs, hit: acc.size > 0, quiet, n: p.shots });
     for (const [id, o] of acc) this.hurt(this.clients.get(id)!, c, o.dmg, o.ar, w.id, o);
   }
 
@@ -364,8 +409,7 @@ export class Match {
     p.hp -= real; p.armor = Math.max(0, p.armor - ar);
     if (p.armor <= 0) p.helmet = false;
     // tranco: perde velocidade e, sem colete, a mira pula
-    const cls = WEAPONS[w]?.cls;
-    p.slow = Math.max(p.slow, cls === 'sniper' ? 0.65 : cls === 'nade' ? 0.2 : 0.5);
+    if (w !== 'fall') p.slow = Math.max(p.slow, 1 - (WEAPONS[w]?.tag ?? 0.5));
     if (!hadArmor || o.hs) p.py += o.hs ? 2.2 : 1.1;
     v.brain?.onHurt?.(a ? a.p.pos : o.pos);
     if (a && a !== v) {
@@ -390,13 +434,13 @@ export class Match {
       noscope: !!a && wp?.scope === 'full' && a.p.zoom === 0 && a.p.rezoom === 0, air: !!a && !a.p.onGround, dir: clone(o.dir), pos: clone(p.pos),
     });
     if (this.act?.pid === p.id) this.act = null;
-    if (!this.mode.ladder && !this.mode.freeBuy && p.guns[0]) this.dropGun(p, p.guns[0]);
-    else if (this.mode.economy && p.guns[1] && WEAPONS[p.guns[1].id].price > 200) this.dropGun(p, p.guns[1]);
+    if (!this.mode.ladder && !this.mode.dm && p.guns[0]) this.dropGun(p, p.guns[0]);
+    else if (this.mode.rounds && p.guns[1] && WEAPONS[p.guns[1].id].price > 200) this.dropGun(p, p.guns[1]);
     if (p.bomb) { p.bomb = false; this.addDrop(null, v3(p.pos.x, p.pos.y + 0.5, p.pos.z)); }
     if (a && a !== v) {
       a.p.kills++; if (o.hs) a.p.hsKills++;
-      if (this.mode.economy) this.pay(a.p, wp?.reward ?? 300);
-      if (this.mode.freeBuy) {
+      if (this.mode.rounds) this.pay(a.p, wp?.reward ?? 300);
+      if (this.mode.dm) {
         a.p.hp = Math.min(100, a.p.hp + 50); a.p.armor = 100; a.p.helmet = true;
         this.refill(a.p);
       }
@@ -414,7 +458,7 @@ export class Match {
         const mine = [...this.clients.values()].filter((c) => c.p.team === t);
         this.score[t] = this.mode.ladder ? Math.max(0, ...mine.map((c) => c.p.level)) : mine.reduce((s, c) => s + c.p.kills, 0);
       }
-      if (this.mode.freeBuy) for (const t of [0, 1]) if (this.score[t] >= this.target && this.phase === 'live') this.finish(t, 'target');
+      if (this.mode.dm) for (const t of [0, 1]) if (this.score[t] >= this.target && this.phase === 'live') this.finish(t, 'target');
       return;
     }
     if (this.phase === 'live') this.checkElim();
@@ -462,46 +506,55 @@ export class Match {
 
   // --------------------------------------------------------------- granadas
 
-  private throwNade(c: Client, kind: NadeId, strong: boolean): void {
-    const p = c.p, d = dirFrom(p.yaw, clamp(p.pitch + (strong ? 0.14 : 0.2), -1.5, 1.5)), o = eyePos(p);
-    const start = this.world.sweep(o, mad(o, d, 0.4), 0.06, 0.06, 0.06, false);
-    const vel = mad(scale(d, strong ? 17 : 8), p.vel, 1);
-    this.nades.push({ id: this.nextId++, kind, owner: p.id, pos: start.pos, vel, born: this.time, fuse: kind === 'he' ? 1.7 : kind === 'flash' ? 1.5 : 6, still: 0 });
+  private throwNade(c: Client, kind: NadeId, strength: number): void {
+    const p = c.p, b = throwNade(this.world, eyePos(p), p.yaw, p.pitch, p.vel, strength);
+    this.nades.push({ id: this.nextId++, kind, owner: p.id, ...b, born: this.time, next: this.time + 1.5 });
     c.protUntil = 0;
     this.emit({ k: 'throw', p: p.id, kind });
   }
 
+  private boxes(but: number): Box[] {
+    return [...this.clients.values()].filter((c) => c.p.alive && c.p.id !== but).map(({ p }) => ({
+      min: v3(p.pos.x - HULL, p.pos.y, p.pos.z - HULL), max: v3(p.pos.x + HULL, p.pos.y + (p.mv.ducked ? CROUCH_H : STAND_H), p.pos.z + HULL),
+    }));
+  }
+
   private stepNades(): void {
+    const t = this.time;
     for (const n of [...this.nades]) {
-      let left = DT, bounced = false;
-      n.vel.y -= 9.2 * DT;
-      for (let i = 0; i < 3 && left > 1e-5; i++) {
-        const tr = this.world.sweep(n.pos, mad(n.pos, n.vel, left), 0.06, 0.06, 0.06, false);
-        n.pos = tr.pos;
-        if (tr.fraction >= 1) break;
-        left *= 1 - tr.fraction;
-        const into = dot(n.vel, tr.normal);
-        if (n.kind === 'fire' && tr.normal.y > 0.7) { this.detonate(n); break; }
-        n.vel = scale(mad(n.vel, tr.normal, -2 * into), 0.48);
-        if (tr.normal.y > 0.7 && Math.abs(n.vel.y) < 0.9) { n.vel.y = 0; n.vel = scale(n.vel, 0.7); }
-        if (into < -1.5) bounced = true;
-      }
-      if (bounced) { this.emit({ k: 'bounce', pos: clone(n.pos) }); this.noise(n.pos, 16, n.owner, 'other'); }
-      n.still = len(n.vel) < 0.35 ? n.still + DT : 0;
-      const age = this.time - n.born;
-      if (this.nades.includes(n) && (age >= n.fuse || (n.kind === 'smoke' && age > 0.8 && n.still > 0.25) || (n.kind === 'fire' && age > 3))) this.detonate(n);
+      const age = t - n.born, r = stepNade(this.world, n, this.boxes(age < 0.3 ? n.owner : -1));
+      if (r.bounced > 1.2) { this.emit({ k: 'bounce', pos: clone(n.pos) }); this.noise(n.pos, 16, n.owner, 'other'); }
+      const fire = n.kind === 'molotov' || n.kind === 'inc';
+      // molotov quebra no chão (até 30 graus) ou em 2 s no ar; HE e luz em 1,5 s; fumaça e chamariz quando param
+      if (fire ? (r.floor && r.floor.y >= Math.cos(Math.PI / 6)) || age >= 2 : n.kind === 'he' || n.kind === 'flash' ? age >= 1.5 : false) { this.detonate(n); continue; }
+      if (!fire && t >= n.next && (n.kind === 'smoke' || n.kind === 'decoy')) { n.next = t + 0.2; if (n.rest || age > 12) this.detonate(n); }
     }
-    this.smokes = this.smokes.filter((s) => s.end > this.time);
-    this.fires = this.fires.filter((f) => f.end > this.time);
+    this.smokes = this.smokes.filter((s) => s.end > t);
+    this.fires = this.fires.filter((f) => f.end > t);
     for (const f of this.fires) {
-      if (this.time < f.next) continue;
-      f.next = this.time + 0.2;
+      // as chamas se espalham aos poucos
+      f.r = lerp(1.1, 3.1, clamp((t - f.start) / 1.6, 0, 1));
+      if (t < f.next) continue;
+      f.next = t + 0.2;
       for (const c of this.clients.values()) {
         const p = c.p;
         if (!p.alive || Math.abs(p.pos.y - f.pos.y) > 1.2 || dist2d(p.pos, f.pos) > f.r + 0.2) continue;
+        if (!this.world.clear(v3(f.pos.x, f.pos.y + 0.4, f.pos.z), v3(p.pos.x, p.pos.y + 0.5, p.pos.z))) continue;
         const own = this.clients.get(f.owner) ?? null;
         if (own && own !== c && own.p.team === p.team) continue;
-        this.hurt(c, own, 8, 0, 'fire', { pos: v3(p.pos.x, p.pos.y + 0.5, p.pos.z), dir: v3(0, 1, 0) });
+        this.hurt(c, own, 8, 0, f.w, { pos: v3(p.pos.x, p.pos.y + 0.5, p.pos.z), dir: v3(0, 1, 0) });
+      }
+    }
+    for (const d of [...this.decoys]) {
+      if (t >= d.end) {
+        this.decoys = this.decoys.filter((x) => x !== d);
+        this.blast(d.pos, 5, 2, this.clients.get(d.owner) ?? null, 'decoy');
+        this.emit({ k: 'boom', kind: 'decoy', pos: clone(d.pos) });
+      } else if (t >= d.next) {
+        const w = WEAPONS[d.w];
+        if (d.burst <= 0) d.burst = 1 + Math.floor(this.rand() * (w.auto ? 5 : 2));
+        d.burst--; d.next = t + (d.burst > 0 ? Math.max(w.cycle, DT) : 0.6 + this.rand() * 1.8);
+        this.emit({ k: 'decoy', pos: clone(d.pos), w: d.w }); this.noise(d.pos, 70, d.owner, 'shot');
       }
     }
   }
@@ -510,28 +563,34 @@ export class Match {
     this.nades = this.nades.filter((x) => x !== n);
     const own = this.clients.get(n.owner) ?? null, t = this.time;
     if (n.kind === 'smoke') {
-      this.smokes.push({ id: n.id, kind: 'smoke', pos: v3(n.pos.x, n.pos.y + 1.2, n.pos.z), r: 3.4, start: t, end: t + 15 });
-      this.fires = this.fires.filter((f) => dist2d(f.pos, n.pos) > 4.5);
-    } else if (n.kind === 'fire') {
-      const g = this.world.ground(n.pos, 6);
-      if (!this.smokes.some((s) => dist2d(s.pos, n.pos) < 3.4)) {
-        this.fires.push({ id: n.id, kind: 'fire', pos: v3(g.pos.x, g.pos.y - 0.05, g.pos.z), r: 2.7, start: t, end: t + 7, owner: n.owner, next: t + 0.1 });
+      this.smokes.push({ id: n.id, kind: 'smoke', pos: v3(n.pos.x, n.pos.y + 1.2, n.pos.z), r: SMOKE_R, start: t, end: t + SMOKE_TIME });
+      this.fires = this.fires.filter((f) => dist2d(f.pos, n.pos) > SMOKE_R + f.r);
+    } else if (n.kind === 'molotov' || n.kind === 'inc') {
+      const g = this.world.ground(n.pos, 3.2);
+      if (g.fraction < 1 && !this.smokes.some((s) => dist2d(s.pos, n.pos) < s.r)) {
+        this.fires.push({ id: n.id, kind: 'fire', pos: v3(g.pos.x, g.pos.y - 0.05, g.pos.z), r: 1.1, start: t, end: t + (n.kind === 'inc' ? 5.5 : 7), owner: n.owner, next: t + 0.1, w: n.kind });
       }
-    } else if (n.kind === 'he') this.blast(n.pos, 98, 9, own, 'he');
-    else {
-      for (const c of this.clients.values()) {
-        if (!c.p.alive) continue;
-        const e = eyePos(c.p);
-        if (!this.world.clear(n.pos, e) || this.smoked(n.pos, e)) continue;
-        const d = dist(n.pos, e), f = dot(dirFrom(c.p.yaw, c.p.pitch), normalize(sub(n.pos, e)));
-        const look = f > 0.55 ? 1 : f > 0 ? 0.6 : f > -0.4 ? 0.3 : 0.14;
-        const amt = 3.6 * look * clamp(1.25 - d / 32, 0.15, 1);
-        c.blindUntil = Math.max(c.blindUntil, t + amt);
-        this.emit({ k: 'flash', amount: amt, pos: clone(n.pos) }, c.p.id);
-      }
-    }
+    } else if (n.kind === 'decoy') {
+      this.decoys.push({ id: n.id, pos: n.pos, owner: n.owner, w: own?.p.guns[0]?.id ?? own?.p.guns[1]?.id ?? 'glock', end: t + 15, next: t, burst: 0 });
+      return;
+    } else if (n.kind === 'he') this.blast(n.pos, 99, 350 * U, own, 'he');
+    else this.flash(n.pos);
     this.emit({ k: 'boom', kind: n.kind, pos: clone(n.pos) });
     this.noise(n.pos, 45, n.owner, 'other');
+  }
+
+  /** RadiusFlash do CS: tempo cheio de frente, um quarto de costas, caindo até 3000 unidades. */
+  private flash(pos: Vec3): void {
+    for (const c of this.clients.values()) {
+      if (!c.p.alive) continue;
+      const e = eyePos(c.p);
+      if (!this.world.clear(pos, e)) continue;
+      const k = Math.max(0, 4 * (1 - dist(pos, e) / (3000 * U))), f = dot(dirFrom(c.p.yaw, c.p.pitch), normalize(sub(pos, e)));
+      const [fade, hold] = f >= 0.6 ? [k * 2.5, k * 1.25] : f >= 0.3 ? [k * 1.75, k * 0.8] : f >= -0.2 ? [k, k * 0.5] : [k * 0.5, k * 0.25];
+      // o jogo mostra o branco total em hold e o resto some até fade
+      c.blindUntil = Math.max(c.blindUntil, this.time + hold * 0.6 + fade * 0.25);
+      this.emit({ k: 'flash', hold: hold * 0.6, fade: Math.max(0.2, fade * 0.55), pos: clone(pos) }, c.p.id);
+    }
   }
 
   private blast(pos: Vec3, dmg: number, radius: number, own: Client | null, w: string): void {
@@ -543,21 +602,14 @@ export class Match {
       if (d > radius) continue;
       const src = v3(pos.x, pos.y + 0.15, pos.z);
       if (w === 'he' && !this.world.clear(src, chest) && !this.world.clear(src, eyePos(p))) continue;
-      const raw = dmg * Math.pow(1 - d / radius, w === 'he' ? 1.3 : 1), [hp, ar] = armorSplit(raw, 0.57, 'blast', p.armor, p.helmet);
+      // queda gaussiana, como em RadiusDamage
+      const raw = dmg * Math.exp((-d * d) / (2 * (radius / 3) ** 2)), [hp, ar] = armorSplit(raw, 0.6, 'blast', p.armor, p.helmet);
       this.hurt(c, own, hp, ar, w, { pos: chest, dir: normalize(sub(chest, pos)) });
     }
   }
 
   /** A linha entre dois pontos cruza fumaça ativa? */
-  smoked(a: Vec3, b: Vec3): boolean {
-    const d = sub(b, a), L = len(d) || 1;
-    for (const s of this.smokes) {
-      if (this.time - s.start < 0.35) continue;
-      const k = clamp(dot(sub(s.pos, a), d) / (L * L), 0, 1);
-      if (dist(mad(a, d, k), s.pos) < s.r * 0.86) return true;
-    }
-    return false;
-  }
+  smoked(a: Vec3, b: Vec3): boolean { return smoked(this.smokes, this.time, a, b); }
 
   // ------------------------------------------------------------------ bomba
 
@@ -604,7 +656,7 @@ export class Match {
       this.emit({ k: 'boom', kind: 'bomb', pos: clone(this.bomb.pos) });
       const atk = this.side(0) === 0 ? 0 : 1;
       this.endRound(atk, 'boom');
-      this.blast(this.bomb.pos, 420, 22, null, 'bomb');
+      this.blast(this.bomb.pos, 500, 1750 * U, null, 'bomb');
     }
   }
 
@@ -615,15 +667,18 @@ export class Match {
     const ctx: StepCtx = {
       frozen: this.phase === 'freeze' || this.phase === 'wait' || this.phase === 'over',
       locked: this.act?.pid === p.id,
-      infiniteReserve: this.mode.freeBuy || this.mode.ladder,
+      infiniteReserve: !this.mode.rounds,
+      others: [...this.clients.values()].filter((o) => o !== c && o.p.alive).map((o) => o.p),
       onShot: (_, s) => this.fire(c, s, cmd.rt),
-      onKnife: (_, heavy) => this.knife(c, heavy, cmd.rt),
-      onThrow: (_, k, strong) => this.throwNade(c, k, strong),
+      onKnife: (_, heavy, fresh) => this.knife(c, heavy, fresh, cmd.rt),
+      onThrow: (_, k, str) => this.throwNade(c, k, str),
+      onAlt: () => this.emit({ k: 'alt', p: p.id }),
       onReload: () => { this.emit({ k: 'reload', p: p.id }); this.noise(p.pos, 11, p.id, 'other'); },
       onDry: () => this.emit({ k: 'dry', p: p.id }),
       onLand: (_, v) => {
         this.noise(p.pos, 17, p.id, 'step');
-        if (v > 14) this.hurt(c, null, Math.floor((v - 14) * 9), 0, 'fall', { pos: clone(p.pos), dir: v3(0, -1, 0) });
+        // acima de 580 u/s machuca; 1024 u/s mata
+        if (v > 580 * U) this.hurt(c, null, Math.floor(((v / U - 580) * 100) / (1024 - 580)), 0, 'fall', { pos: clone(p.pos), dir: v3(0, -1, 0) });
       },
       onJump: () => this.noise(p.pos, 12, p.id, 'step'),
     };
@@ -632,14 +687,15 @@ export class Match {
     stepPlayer(p, cmd, this.world, DT, ctx);
     if (!p.alive) return;
     const sp = len2d(p.vel);
-    if (p.onGround && sp > RUN_SPEED * 0.55) {
+    // passos fazem barulho acima de 135 u/s, como no CS
+    if (p.onGround && sp > RUN_SPEED * 0.54) {
       c.stride += sp * DT;
       if (c.stride > 1.9) { c.stride = 0; this.noise(p.pos, 20, p.id, 'step'); }
     }
     this.pickup(c, !!usePress);
   }
 
-  private knife(c: Client, heavy: boolean, rt: number): void {
+  private knife(c: Client, heavy: boolean, fresh: boolean, rt: number): void {
     const p = c.p, o = eyePos(p), d = dirFrom(p.yaw, p.pitch), reach = heavy ? 1.35 : 1.7;
     c.protUntil = 0;
     let hit: 0 | 1 | 2 = 0, pos = mad(o, d, reach);
@@ -649,7 +705,7 @@ export class Match {
       const to = sub(mid, o), L = len(to);
       if (L > reach + 0.35 || dot(normalize(to), d) < 0.72 || !this.world.clear(o, mid)) continue;
       const back = dot(dirFrom(pose.yaw, 0), normalize(v3(to.x, 0, to.z))) > 0.5;
-      const raw = heavy ? (back ? 180 : 65) : back ? 90 : 40;
+      const raw = heavy ? (back ? 180 : 65) : back ? 90 : fresh ? 40 : 25;
       const [hp, ar] = armorSplit(raw, 0.85, 'chest', v.p.armor, v.p.helmet);
       hit = 1; pos = mad(o, normalize(to), Math.max(0.2, L - 0.25));
       this.emit({ k: 'knife', p: p.id, heavy, hit, pos });
@@ -662,7 +718,7 @@ export class Match {
 
   private pickup(c: Client, use: boolean): void {
     const p = c.p;
-    if (this.mode.freeBuy || this.mode.ladder) return;
+    if (this.mode.dm || this.mode.ladder) return;
     let best: DropInfo | null = null, bd = 1.6;
     for (const d of this.drops) {
       const k = dist(p.pos, d.pos);
@@ -672,7 +728,7 @@ export class Match {
       }
       const slot = WEAPONS[d.gun.id].slot, empty = !p.guns[slot - 1];
       if (empty && slot === 1 && k < 0.9 && p.t > p.drawEnd + 0.3) { best = d; break; }
-      if (use && k < bd) { bd = k; best = d; }
+      if (use && k < bd && (p.guns[slot - 1]?.id !== d.gun.id || p.guns[slot - 1]!.mag + p.guns[slot - 1]!.res < d.gun.mag + d.gun.res)) { bd = k; best = d; }
     }
     if (!best?.gun) return;
     const i = WEAPONS[best.gun.id].slot - 1, old = p.guns[i], g = best;
@@ -737,7 +793,7 @@ export class Match {
   info(): MatchInfo {
     return {
       phase: this.phase, mode: this.mode.id, round: this.round, score: [...this.score], target: this.target, time: this.time, phaseEnd: this.phaseEnd,
-      sides: [...this.sides], bomb: this.bomb, act: this.act, ready: [...this.ready], lossStreak: [...this.lossStreak],
+      sides: [...this.sides], bomb: this.bomb, act: this.act, winner: this.winner, again: [...this.rematch], ready: [...this.ready], lossStreak: [...this.lossStreak], free: this.free,
     };
   }
 
@@ -748,7 +804,7 @@ export class Match {
       const p = c.p;
       players.push({
         id: p.id, name: p.name, team: p.team, bot: p.bot, alive: p.alive, pos: p.pos, vel: p.vel, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch,
-        ground: p.onGround, w: activeId(p), shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
+        ground: p.onGround, w: activeId(p), alt: !!activeGun(p)?.alt, shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
         bomb: p.bomb, helmet: p.helmet, armor: p.armor > 0, kills: p.kills, deaths: p.deaths, level: p.level, prot: this.time < c.protUntil, ping: c.ping,
       });
     }
@@ -757,8 +813,9 @@ export class Match {
     return {
       tick: this.tickN, ack: me?.last.seq ?? 0, you: me?.p ?? null, players, m: this.info(),
       nades: this.nades.map(({ id: i, kind, pos, vel }) => ({ id: i, kind, pos, vel })),
+      decoys: this.decoys.map((d) => d.pos),
       zones: [...this.smokes, ...this.fires.map(({ id: i, kind, pos, r, start, end }) => ({ id: i, kind, pos, r, start, end }))],
-      drops: this.drops, ev,
+      drops: this.drops, ev, shop: { open: !!me && this.canBuy(me), sell: !me ? [] : this.free ? [...me.pref.nades, ...(me.pref.zeus ? ['zeus'] : [])] : me.bought },
     };
   }
 }

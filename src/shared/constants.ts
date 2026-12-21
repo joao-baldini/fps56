@@ -7,17 +7,13 @@ export const DT = 1 / TICK_RATE;
 export const HULL = 16 * U;            // meia-largura do jogador
 export const STAND_H = 72 * U;
 export const CROUCH_H = 54 * U;
-export const EYE_STAND = 64 * U;
-export const EYE_CROUCH = 46 * U;
+export const EYE_STAND = 64.09 * U;
+export const EYE_CROUCH = 46.04 * U;
 export const STEP_H = 18 * U;
 
 export const GRAVITY = 800 * U;
+/** Impulso do pulo: 57 unidades de altura. O resto da física de movimento está em cs-movement/. */
 export const JUMP_V = 302 * U;
-export const ACCEL = 5.5;
-export const FRICTION = 5.2;
-export const STOP_SPEED = 80 * U;
-export const AIR_ACCEL = 12;
-export const AIR_WISH = 30 * U;
 export const WALK_MUL = 0.52;
 export const CROUCH_MUL = 0.34;
 export const RUN_SPEED = 250 * U;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MatId } from '../../shared/materials.ts';
 import { rng } from '../../shared/math.ts';
+import { settings, type Filter } from '../settings.ts';
 
 const N = 512;
 type G = CanvasRenderingContext2D;
@@ -70,13 +71,21 @@ function lines(g: G, n: number, c: string): void {
 }
 
 export const tileSize = (m: MatId): number => DEFS[m][1];
-const cache = new Map<MatId, THREE.Texture>();
+const cache = new Map<MatId, THREE.CanvasTexture<HTMLCanvasElement>>();
+const ANISO: Record<Filter, number> = { bi: 1, tri: 1, af2: 2, af4: 4, af8: 8, af16: 16 };
+/** Aplica filtro a uma textura e devolve ela mesma. */
+function filter<T extends THREE.Texture>(t: T): T { t.minFilter = settings.filter === 'bi' ? THREE.LinearMipmapNearestFilter : THREE.LinearMipmapLinearFilter; t.anisotropy = ANISO[settings.filter] ?? 1; t.needsUpdate = true; return t; }
+function paint(m: MatId, c: HTMLCanvasElement): void {
+  const n = settings.tex; c.width = c.height = n;
+  const g = c.getContext('2d')!; g.scale(n / N, n / N); g.fillStyle = DEFS[m][0]; g.fillRect(0, 0, N, N); DEFS[m][2](g, rng(m.length * 971 + m.charCodeAt(0)));
+}
+/** Redesenha tudo depois de mudar qualidade ou filtragem de textura. */
+export function refreshTextures(): void { for (const [m, t] of cache) { if (t.image.width !== settings.tex) { t.dispose(); paint(m, t.image); } filter(t); } }
 export function texture(m: MatId): THREE.Texture {
   let t = cache.get(m);
   if (t) return t;
-  const c = document.createElement('canvas'); c.width = c.height = N;
-  const g = c.getContext('2d')!; g.fillStyle = DEFS[m][0]; g.fillRect(0, 0, N, N); DEFS[m][2](g, rng(m.length * 971 + m.charCodeAt(0)));
-  t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const c = document.createElement('canvas'); paint(m, c);
+  t = filter(new THREE.CanvasTexture(c)); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
   cache.set(m, t); return t;
 }
 /** Disco suave para fumaça, poeira e clarões. */

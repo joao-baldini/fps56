@@ -17,7 +17,7 @@ const SKINS: Skin[] = [
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const DOWN = V(0, -1, 0);
 
-export interface CharView { yaw: number; pitch: number; crouch: number; speed: number; moveX: number; moveZ: number; ground: boolean; weapon: string; reloading: boolean; kick: number; alive: boolean; deadT: number; deadDir: number }
+export interface CharView { yaw: number; pitch: number; crouch: number; speed: number; moveX: number; moveZ: number; ground: boolean; weapon: string; alt?: boolean; reloading: boolean; kick: number; alive: boolean; deadT: number; deadDir: number }
 
 /** Boneco articulado por IK. As juntas usam os mesmos números das hitboxes do servidor. */
 export class Character {
@@ -71,9 +71,9 @@ export class Character {
 
   update(v: CharView, dt: number): void {
     if (v.weapon !== this.gunId) {
-      this.gunId = v.weapon; this.hold.clear(); this.gun = weaponModel(v.weapon); this.hold.add(this.gun.root);
+      this.gunId = v.weapon; this.hold.clear(); this.gun = weaponModel(v.weapon); this.hold.add(this.gun.root); if (v.weapon === 'dualies') { const t = weaponModel(v.weapon).root; t.position.set(-0.17, 0, 0); this.hold.add(t); }
     }
-    const gun = this.gun!, w = WEAPONS[v.weapon], j = joints(v.crouch), moving = clamp(v.speed / 5, 0, 1);
+    const gun = this.gun!; gun.sil.visible = !v.alt; const w = WEAPONS[v.weapon], j = joints(v.crouch), moving = clamp(v.speed / 5, 0, 1);
     this.walk += v.speed * dt * 2.35;
     this.relT = v.reloading ? this.relT + dt : 0;
     const bob = Math.abs(Math.sin(this.walk)) * 0.03 * moving, breathe = Math.sin(performance.now() / 700) * 0.004;
@@ -96,13 +96,13 @@ export class Character {
     }
 
     // arma e braços
-    const pistol = w?.cls === 'pistol', small = pistol || w?.cls === 'knife' || w?.cls === 'nade';
+    const pistol = w?.cls === 'pistol' || w?.cls === 'taser', small = pistol || w?.cls === 'knife' || w?.cls === 'nade';
     const rel = v.reloading ? Math.sin(Math.min(1, this.relT * 3) * Math.PI * 0.5) : 0;
     const f = V(0, Math.sin(pitch), -Math.cos(pitch)), sh = V(0, chest.y + 0.15, chest.z);
     const at = sh.clone().addScaledVector(f, small ? 0.44 : 0.25).add(V(small ? 0.03 : 0.085, small ? -0.02 : -0.045, 0)); at.addScaledVector(f, -v.kick * 0.05);
     this.hold.position.copy(at); this.hold.rotation.set(pitch - rel * 0.35 + v.kick * 0.06, small ? 0 : 0.06, rel * 0.3);
     this.hold.updateMatrix();
-    const grip = V(0, -0.03, 0.015).applyMatrix4(this.hold.matrix), fore = w?.cls === 'knife' || w?.cls === 'nade' ? V(-0.2, chest.y - 0.12, chest.z - 0.24) : gun.fore.clone().add(V(-0.012, -0.03, 0)).applyMatrix4(this.hold.matrix);
+    const grip = V(0, -0.03, 0.015).applyMatrix4(this.hold.matrix), fore = w?.cls === 'knife' || w?.cls === 'nade' ? V(-0.2, chest.y - 0.12, chest.z - 0.24) : gun.fore.clone().add(v.weapon === 'dualies' ? V(-0.17, 0, 0.02) : V(-0.012, -0.03, 0)).applyMatrix4(this.hold.matrix);
     if (rel) fore.lerp(V(0.02, at.y - 0.18, at.z - 0.06), Math.abs(Math.sin(this.relT * 3.2)));
     for (const [n, k, hand] of [['R', 1, grip], ['L', -1, fore]] as [string, number, THREE.Vector3][]) {
       const s = V(0.205 * k, chest.y + 0.09, chest.z), d = hand.clone().sub(s); if (d.length() > 0.53) hand.copy(s).addScaledVector(d.normalize(), 0.53);
@@ -115,6 +115,6 @@ export class Character {
       const t = clamp(v.deadT / 0.55, 0, 1), e = t * t * (3 - 2 * t);
       this.body.rotation.set(v.deadDir * 1.5 * e, 0, 0.12 * e); this.body.position.set(0, 0.13 * e, v.deadDir * 0.25 * e);
     } else { this.body.rotation.set(0, 0, 0); this.body.position.set(0, 0, 0); }
-    this.root.updateMatrixWorld(true); this.muzzle.copy(gun.muzzle).applyMatrix4(gun.root.matrixWorld);
+    this.root.updateMatrixWorld(true); this.muzzle.copy(v.alt ? gun.bare : gun.muzzle).applyMatrix4(gun.root.matrixWorld);
   }
 }

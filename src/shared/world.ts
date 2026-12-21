@@ -27,6 +27,9 @@ export interface Brush {
   shot: boolean;
 }
 
+/** Volume de escada; `facing` aponta para fora da parede. */
+export interface Ladder { min: Vec3; max: Vec3; facing: Vec3 }
+
 export interface Trace {
   fraction: number;
   pos: Vec3;
@@ -68,12 +71,14 @@ function makeBrush(s: Solid): Brush {
 /** Mundo estático: brushes convexos com varredura de AABB no estilo Quake/Source. */
 export class World {
   brushes: Brush[] = [];
+  ladders: Ladder[];
   private grid = new Map<number, number[]>();
   private stamp: Uint32Array;
   private stampId = 0;
   private found: Brush[] = [];
 
-  constructor(solids: Solid[]) {
+  constructor(solids: Solid[], ladders: Ladder[] = []) {
+    this.ladders = ladders;
     for (const s of solids) if (s.clip || s.shot) this.brushes.push(makeBrush(s));
     this.stamp = new Uint32Array(this.brushes.length);
     this.brushes.forEach((b, i) => {

@@ -1,6 +1,6 @@
 import { type Vec3, v3 } from '../math.ts';
 import type { MatId } from '../materials.ts';
-import type { Solid } from '../world.ts';
+import type { Ladder, Solid } from '../world.ts';
 
 export type PropType =
   | 'palm' | 'bush' | 'lamp' | 'walllamp' | 'banner' | 'pot' | 'cable' | 'ac' | 'awning' | 'crane' | 'bollard'
@@ -29,6 +29,7 @@ export interface GameMap {
   blurb: string;
   theme: Theme;
   solids: Solid[];
+  ladders: Ladder[];
   props: Prop[];
   /** Duelo: um lado por equipe, com distâncias iguais. */
   spawns: [Spawn[], Spawn[]];
@@ -46,6 +47,7 @@ const BOX_FACES = [[0, 1, 2, 3], [7, 6, 5, 4], [4, 5, 1, 0], [5, 6, 2, 1], [6, 7
 
 export class MapBuilder {
   solids: Solid[] = [];
+  ladders: Ladder[] = [];
   props: Prop[] = [];
 
   private add(verts: Vec3[], faces: number[][], o: BoxOpts): Solid {
@@ -142,6 +144,19 @@ export class MapBuilder {
       if (e) this.block(x + w / 2 + 0.03, y + 0.15, z + k, 0.05, H - 0.3, 0.05, { ...o, tint: 0xd5d8dc });
       else this.block(x + k, y + 0.15, z + d / 2 + 0.03, 0.05, H - 0.3, 0.05, { ...o, tint: 0xd5d8dc });
     }
+  }
+
+  /** Escada de mão presa a uma parede; (fx, fz) aponta para fora dela. */
+  ladder(x: number, y: number, z: number, h: number, fx: number, fz: number): void {
+    const w = 0.5, ax = Math.abs(fz), az = Math.abs(fx), o: BoxOpts = { mat: 'metal', tint: 0xd9a126, clip: false, shot: false };
+    const px = x + fx * 0.07, pz = z + fz * 0.07;
+    for (const k of [-1, 1]) this.block(px + (ax * k * w) / 2, y, pz + (az * k * w) / 2, 0.05, h + 0.1, 0.05, o);
+    for (let i = 0.25; i < h; i += 0.3) this.block(px, y + i, pz, ax ? w : 0.035, 0.035, az ? w : 0.035, o);
+    const d = 0.14, hw = w / 2 + 0.05;
+    this.ladders.push({
+      min: v3(Math.min(x, x + fx * d) - ax * hw, y, Math.min(z, z + fz * d) - az * hw),
+      max: v3(Math.max(x, x + fx * d) + ax * hw, y + h, Math.max(z, z + fz * d) + az * hw), facing: v3(fx, 0, fz),
+    });
   }
 
   prop(type: PropType, x: number, y: number, z: number, rot = 0, s = 1, extra: Partial<Prop> = {}): void {

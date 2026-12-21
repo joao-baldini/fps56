@@ -10,7 +10,7 @@ export type EndReason = 'elim' | 'time' | 'boom' | 'defuse' | 'draw' | 'left' | 
 export interface PublicPlayer {
   id: number; name: string; team: number; bot: boolean; alive: boolean;
   pos: Vec3; vel: Vec3; yaw: number; pitch: number; crouch: number; ground: boolean;
-  w: string; shots: number; reloading: boolean; zoom: number; pin: number; using: boolean; bomb: boolean; helmet: boolean; armor: boolean;
+  w: string; /** Silenciador fora ou rajada ligada. */ alt: boolean; shots: number; reloading: boolean; zoom: number; pin: number; using: boolean; bomb: boolean; helmet: boolean; armor: boolean;
   kills: number; deaths: number; level: number; prot: boolean; ping: number;
 }
 
@@ -23,8 +23,10 @@ export interface MatchInfo {
   time: number; phaseEnd: number;
   /** Lado de cada equipe: 0 ataque, 1 defesa. */
   sides: [number, number];
-  bomb: BombInfo; act: Action | null; ready: number[];
+  bomb: BombInfo; act: Action | null; ready: number[]; /** Equipe vencedora (-1 sem vencedor) e quem já pediu revanche. */ winner: number; again: number[];
   lossStreak: [number, number];
+  /** Compra grátis. */
+  free: boolean;
 }
 
 export interface NadeInfo { id: number; kind: NadeId; pos: Vec3; vel: Vec3 }
@@ -32,17 +34,19 @@ export interface ZoneInfo { id: number; kind: 'smoke' | 'fire'; pos: Vec3; r: nu
 export interface DropInfo { id: number; gun: Gun | null; pos: Vec3; yaw: number }
 
 export type GameEvent =
-  | { k: 'shot'; p: number; w: string; o: Vec3; d: Vec3[]; hit: boolean }
+  | { k: 'shot'; p: number; w: string; o: Vec3; d: Vec3[]; hit: boolean; quiet: boolean; /** Contador de tiros do atirador, para o convidado não repetir o que já previu. */ n: number }
+  | { k: 'alt'; p: number }
+  | { k: 'decoy'; pos: Vec3; w: string }
   | { k: 'knife'; p: number; heavy: boolean; hit: 0 | 1 | 2; pos: Vec3 }
   | { k: 'hit'; a: number; v: number; dmg: number; hs: boolean; armor: boolean; pos: Vec3; dir: Vec3 }
   | { k: 'kill'; a: number; v: number; w: string; hs: boolean; wall: boolean; smoke: boolean; blind: boolean; noscope: boolean; air: boolean; dir: Vec3; pos: Vec3 }
   | { k: 'throw'; p: number; kind: NadeId }
   | { k: 'bounce'; pos: Vec3 }
   | { k: 'boom'; kind: NadeId | 'bomb'; pos: Vec3 }
-  | { k: 'flash'; amount: number; pos: Vec3 }
+  | { k: 'flash'; hold: number; fade: number; pos: Vec3 }
   | { k: 'reload'; p: number }
   | { k: 'dry'; p: number }
-  | { k: 'spawn'; p: number }
+  | { k: 'spawn'; p: number; yaw: number }
   | { k: 'phase'; phase: Phase; round: number }
   | { k: 'round'; winner: number; reason: EndReason; report: Report[]; money: number }
   | { k: 'half' }
@@ -66,7 +70,10 @@ export interface Snapshot {
   m: MatchInfo;
   nades: NadeInfo[];
   zones: ZoneInfo[];
+  decoys: Vec3[];
   drops: DropInfo[];
+  /** Pode comprar agora, e o que pode devolver. */
+  shop: { open: boolean; sell: string[] };
   ev: GameEvent[];
 }
 

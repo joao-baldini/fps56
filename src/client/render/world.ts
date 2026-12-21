@@ -6,6 +6,21 @@ import type { MatId } from '../../shared/materials.ts';
 import { type Vec3, cross, normalize, sub, mad, lerpV, dist, rng, scale, add } from '../../shared/math.ts';
 import { texture, tileSize } from './textures.ts';
 import { Kit } from './kit.ts';
+import { settings } from '../settings.ts';
+import { MATS } from '../../shared/materials.ts';
+
+const mats = new Map<string, THREE.Material>();
+/** Sombreador simples (Lambert) ou completo, com relevo tirado da própria textura. */
+function surface(m: MatId): THREE.Material {
+  const k = m + settings.shader; let o = mats.get(k); if (o) return o; const map = texture(m), metal = MATS[m].step === 'metal';
+  o = settings.shader === 'alto' ? new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: m === 'metal' || m === 'panel' ? 0.4 : 1.6, vertexColors: true, roughness: metal ? 0.55 : m === 'marble' || m === 'tiles' ? 0.5 : 0.92, metalness: metal ? 0.12 : 0 }) : new THREE.MeshLambertMaterial({ map, vertexColors: true });
+  mats.set(k, o); return o;
+}
+/** Aplica sombreador e sombras dos ajustes atuais a uma cena já montada. */
+export function applyVideo(scene: THREE.Scene, sun: THREE.DirectionalLight): void {
+  scene.traverse((o) => { if (o.userData.mat) (o as THREE.Mesh).material = surface(o.userData.mat); }); const q = settings.shadow; sun.castShadow = q > 0;
+  if (q && sun.shadow.mapSize.x !== q) { sun.shadow.mapSize.set(q, q); sun.shadow.map?.dispose(); sun.shadow.map = null; } sun.shadow.autoUpdate = settings.playerShadow; sun.shadow.needsUpdate = true;
+}
 
 /** Direções no hemisfério para a oclusão ambiente. */
 const HEMI: Vec3[] = (() => { const r = rng(3), o: Vec3[] = []; for (let i = 0; i < 14; i++) { const u = (i + 0.5) / 14, a = i * 2.399963 + r() * 0.2, s = Math.sqrt(u); o.push({ x: Math.cos(a) * s, y: Math.sqrt(1 - u), z: Math.sin(a) * s }); } return o; })();
@@ -42,7 +57,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
   for (const [m, b] of bins) {
     const g = new THREE.BufferGeometry();
     for (const [n, a, k] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]] as [string, number[], number][]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
-    const o = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: texture(m), vertexColors: true })); o.castShadow = o.receiveShadow = true; root.add(o);
+    const o = new THREE.Mesh(g, surface(m)); o.userData.mat = m; o.castShadow = o.receiveShadow = true; root.add(o);
   }
   root.add(props(map.props), sky(map)); root.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
   return root;
@@ -86,10 +101,9 @@ function sky(map: GameMap): THREE.Mesh {
   const o = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), m); o.frustumCulled = false; o.renderOrder = -1; return o;
 }
 
-export function lights(scene: THREE.Scene, map: GameMap, shadow: boolean): THREE.DirectionalLight {
+export function lights(scene: THREE.Scene, map: GameMap): THREE.DirectionalLight {
   const t = map.theme, sun = new THREE.DirectionalLight(t.sun, t.sunI), d = normalize(t.sunDir), R = Math.max(map.bounds[2], map.bounds[3]) + 5;
-  sun.position.set(d.x * 60, d.y * 60, d.z * 60); sun.castShadow = shadow;
-  Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 5, far: 130 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
+  sun.position.set(d.x * 60, d.y * 60, d.z * 60);   Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 5, far: 130 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
   scene.add(sun, new THREE.HemisphereLight(t.sky, t.ground, t.ambI * 1.5)); scene.fog = new THREE.Fog(t.fog, t.fogNear, t.fogFar);
-  return sun;
+  applyVideo(scene, sun); return sun;
 }
