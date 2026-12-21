@@ -1,0 +1,182 @@
+import { type Vec3, v3 } from '../math.ts';
+import type { MatId } from '../materials.ts';
+import type { Solid } from '../world.ts';
+
+export type PropType =
+  | 'palm' | 'bush' | 'lamp' | 'walllamp' | 'banner' | 'pot' | 'cable' | 'ac' | 'awning' | 'crane' | 'bollard'
+  | 'tree' | 'fountain' | 'sign' | 'window' | 'door' | 'vines' | 'pipe' | 'tire' | 'flowerbox' | 'antenna' | 'dome' | 'tarp';
+
+/** Enfeite só visual (a colisão, quando existe, vem de um Solid separado). */
+export interface Prop { type: PropType; x: number; y: number; z: number; rot: number; s: number; color?: number; to?: Vec3; text?: string }
+
+export interface Theme {
+  sunDir: Vec3;
+  sun: number; sunI: number;
+  sky: number; ground: number; ambI: number;
+  zenith: number; horizon: number; haze: number;
+  fog: number; fogNear: number; fogFar: number;
+  clouds: number;
+  exposure: number;
+}
+
+export interface Spawn { x: number; y: number; z: number; yaw: number }
+export interface Site { name: 'A' | 'B'; x0: number; z0: number; x1: number; z1: number; y: number }
+
+export interface GameMap {
+  id: string;
+  name: string;
+  place: string;
+  blurb: string;
+  theme: Theme;
+  solids: Solid[];
+  props: Prop[];
+  /** Duelo: um lado por equipe, com distâncias iguais. */
+  spawns: [Spawn[], Spawn[]];
+  /** Bomba: [ataque, defesa]. */
+  bombSpawns: [Spawn[], Spawn[]];
+  dmSpawns: Spawn[];
+  sites: Site[];
+  /** Limites jogáveis (x0, z0, x1, z1), usados pelo radar e pela malha dos bots. */
+  bounds: [number, number, number, number];
+}
+
+export interface BoxOpts { mat?: MatId; tint?: number; uv?: 'world' | 'fit'; rot?: number; clip?: boolean; shot?: boolean; visible?: boolean; taper?: number }
+
+const BOX_FACES = [[0, 1, 2, 3], [7, 6, 5, 4], [4, 5, 1, 0], [5, 6, 2, 1], [6, 7, 3, 2], [7, 4, 0, 3]];
+
+export class MapBuilder {
+  solids: Solid[] = [];
+  props: Prop[] = [];
+
+  private add(verts: Vec3[], faces: number[][], o: BoxOpts): Solid {
+    const s: Solid = {
+      verts, faces, mat: o.mat ?? 'concrete', tint: o.tint ?? 0xffffff, uv: o.uv ?? 'world',
+      clip: o.clip ?? true, shot: o.shot ?? true, visible: o.visible ?? true,
+    };
+    this.solids.push(s);
+    return s;
+  }
+
+  /** Caixa por cantos. */
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, o: BoxOpts = {}): Solid {
+    const t = o.taper ?? 0;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    // topo 0..3 (anti-horário visto de cima), base 4..7
+    let vs = [
+      v3(x0 + t, y1, z1 - t), v3(x1 - t, y1, z1 - t), v3(x1 - t, y1, z0 + t), v3(x0 + t, y1, z0 + t),
+      v3(x0, y0, z1), v3(x1, y0, z1), v3(x1, y0, z0), v3(x0, y0, z0),
+    ];
+    if (o.rot) {
+      const c = Math.cos(o.rot), s = Math.sin(o.rot);
+      vs = vs.map((p) => v3(cx + (p.x - cx) * c + (p.z - cz) * s, p.y, cz - (p.x - cx) * s + (p.z - cz) * c));
+    }
+    return this.add(vs, BOX_FACES, o);
+  }
+
+  /** Caixa por centro na base e dimensões. */
+  block(x: number, y: number, z: number, w: number, h: number, d: number, o: BoxOpts = {}): Solid {
+    return this.box(x - w / 2, y, z - d / 2, x + w / 2, y + h, z + d / 2, o);
+  }
+
+  crate(x: number, y: number, z: number, s = 1.25, rot = 0, tint = 0xffffff): void {
+    this.block(x, y, z, s, s, s, { mat: 'crate', uv: 'fit', rot, tint });
+  }
+
+  /** Rampa que sobe na direção dada, de y0 até y1. */
+  ramp(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, dir: 'x+' | 'x-' | 'z+' | 'z-', o: BoxOpts = {}): Solid {
+    const h = (x: number, z: number) => {
+      const t = dir === 'x+' ? (x - x0) / (x1 - x0) : dir === 'x-' ? (x1 - x) / (x1 - x0) : dir === 'z+' ? (z - z0) / (z1 - z0) : (z1 - z) / (z1 - z0);
+      return y0 + (y1 - y0) * t + (t === 0 ? 0.002 : 0);
+    };
+    const vs = [
+      v3(x0, h(x0, z1), z1), v3(x1, h(x1, z1), z1), v3(x1, h(x1, z0), z0), v3(x0, h(x0, z0), z0),
+      v3(x0, y0 - 0.2, z1), v3(x1, y0 - 0.2, z1), v3(x1, y0 - 0.2, z0), v3(x0, y0 - 0.2, z0),
+    ];
+    return this.add(vs, BOX_FACES, o);
+  }
+
+  stairs(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, dir: 'x+' | 'x-' | 'z+' | 'z-', o: BoxOpts = {}): void {
+    const n = Math.max(2, Math.round((y1 - y0) / 0.2));
+    for (let i = 0; i < n; i++) {
+      const a = i / n, top = y0 + ((y1 - y0) * (i + 1)) / n;
+      if (dir === 'x+') this.box(x0 + (x1 - x0) * a, y0, z0, x1, top, z1, { ...o, shot: true });
+      else if (dir === 'x-') this.box(x0, y0, z0, x1 - (x1 - x0) * a, top, z1, o);
+      else if (dir === 'z+') this.box(x0, y0, z0 + (z1 - z0) * a, x1, top, z1, o);
+      else this.box(x0, y0, z0, x1, top, z1 - (z1 - z0) * a, o);
+    }
+  }
+
+  /** Prisma vertical (barris, colunas, vasos). r1 = raio do topo. */
+  cyl(x: number, y: number, z: number, r: number, h: number, o: BoxOpts & { sides?: number; r1?: number } = {}): Solid {
+    const n = o.sides ?? 12, r1 = o.r1 ?? r, vs: Vec3[] = [], top: number[] = [], bot: number[] = [], faces: number[][] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + (o.rot ?? 0);
+      vs.push(v3(x + Math.sin(a) * r1, y + h, z + Math.cos(a) * r1), v3(x + Math.sin(a) * r, y, z + Math.cos(a) * r));
+      top.push(i * 2); bot.unshift(i * 2 + 1);
+      const j = (i + 1) % n;
+      faces.push([i * 2, i * 2 + 1, j * 2 + 1, j * 2]);
+    }
+    return this.add(vs, [top, bot, ...faces], o);
+  }
+
+  barrel(x: number, z: number, tint: number, y = 0): void {
+    this.cyl(x, y, z, 0.31, 0.92, { mat: 'panel', tint, uv: 'fit' });
+    this.cyl(x, y + 0.29, z, 0.33, 0.05, { mat: 'metal', tint, clip: false, shot: false });
+    this.cyl(x, y + 0.6, z, 0.33, 0.05, { mat: 'metal', tint, clip: false, shot: false });
+    this.cyl(x, y + 0.9, z, 0.33, 0.04, { mat: 'metal', tint, clip: false, shot: false });
+  }
+
+  /** Contêiner de 6 m (ou 3 m) com moldura. along = eixo do comprimento. */
+  container(x: number, y: number, z: number, along: 'x' | 'z', tint: number, L = 6.1): void {
+    const W = 2.44, H = 2.6, w = along === 'x' ? L : W, d = along === 'x' ? W : L;
+    this.block(x, y, z, w, H, d, { mat: 'container', tint });
+    const f = 0.13, o: BoxOpts = { mat: 'metal', tint, clip: false, shot: false };
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.block(x + sx * (w / 2 - f / 2 + 0.03), y, z + sz * (d / 2 - f / 2 + 0.03), f, H + 0.02, f, o);
+    for (const yy of [y, y + H - f + 0.03]) {
+      for (const sz of [-1, 1]) this.block(x, yy, z + sz * (d / 2 - f / 2 + 0.03), w, f, f, o);
+      for (const sx of [-1, 1]) this.block(x + sx * (w / 2 - f / 2 + 0.03), yy, z, f, f, d, o);
+    }
+    // travas das portas
+    const e = along === 'x' ? 1 : 0;
+    for (const k of [-0.7, -0.25, 0.25, 0.7]) {
+      if (e) this.block(x + w / 2 + 0.03, y + 0.15, z + k, 0.05, H - 0.3, 0.05, { ...o, tint: 0xd5d8dc });
+      else this.block(x + k, y + 0.15, z + d / 2 + 0.03, 0.05, H - 0.3, 0.05, { ...o, tint: 0xd5d8dc });
+    }
+  }
+
+  prop(type: PropType, x: number, y: number, z: number, rot = 0, s = 1, extra: Partial<Prop> = {}): void {
+    this.props.push({ type, x, y, z, rot, s, ...extra });
+  }
+
+  /**
+   * Converte uma planta em ASCII (células de `cell` m, centrada na origem) em blocos.
+   * Letras iguais e vizinhas viram um único bloco; '.' é chão livre.
+   */
+  plan(rows: string[], cell: number, legend: Record<string, { h: number; mat: MatId; tint?: number; cap?: MatId; capTint?: number }>): void {
+    const H = rows.length, W = rows[0].length, used = rows.map(() => new Array<boolean>(W).fill(false));
+    const ox = (-W * cell) / 2, oz = (-H * cell) / 2;
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const ch = rows[r][c], L = legend[ch];
+      if (!L || used[r][c]) continue;
+      let w = 1, h = 1;
+      while (c + w < W && rows[r][c + w] === ch && !used[r][c + w]) w++;
+      grow: while (r + h < H) {
+        for (let k = 0; k < w; k++) if (rows[r + h][c + k] !== ch || used[r + h][c + k]) break grow;
+        h++;
+      }
+      for (let i = 0; i < h; i++) for (let k = 0; k < w; k++) used[r + i][c + k] = true;
+      const x0 = ox + c * cell, z0 = oz + r * cell, x1 = x0 + w * cell, z1 = z0 + h * cell;
+      this.box(x0, -0.5, z0, x1, L.h, z1, { mat: L.mat, tint: L.tint });
+      if (L.cap) {
+        const e = 0.12;
+        this.box(x0 - e, L.h, z0 - e, x1 + e, L.h + 0.28, z1 + e, { mat: L.cap, tint: L.capTint, clip: false, shot: false });
+      }
+    }
+  }
+
+  /** Espelha por rotação de 180° em torno da origem. */
+  twice(fn: (m: (x: number, z: number) => [number, number], flip: boolean) => void): void {
+    fn((x, z) => [x, z], false);
+    fn((x, z) => [-x, -z], true);
+  }
+}
