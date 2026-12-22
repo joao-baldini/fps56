@@ -101,6 +101,16 @@ export class Sound {
     const [f, d, v] = { mag: [520, 60, 0.3], bolt: [1500, 50, 0.32], dry: [2300, 110, 0.2], draw: [800, 45, 0.18], ui: [900, 90, 0.12], buy: [660, 30, 0.2], pin: [3000, 60, 0.18], bounce: [1100, 40, 0.5], pump: [420, 34, 0.42], shell: [980, 70, 0.26], screw: [1700, 26, 0.2], swing: [160, 26, 0.16], stab: [120, 40, 0.5] }[kind];
     const b = this.make('c' + kind, 0.15, (t, n) => (n * 0.7 + Math.sin(6.28 * f * t) * 0.6 + ((kind === 'bolt' || kind === 'pump') && t > 0.06 ? n * Math.exp(-(t - 0.06) * 70) : 0)) * Math.exp(-t * d)); this.play(b, v, at, { delay });
   }
+  /** Porta de chapa: trinco, rangido curto e a batida no fim do curso. */
+  door(open: boolean, at: Vec3): void {
+    if (!this.ctx) return; let lp = 0;
+    const b = this.make('d' + open, 0.75, (t, n) => {
+      lp += (n - lp) * 0.2; const end = t - (open ? 0.36 : 0.33), hz = 310 + 90 * Math.sin(t * 9) + (open ? 60 * t : -80 * t);
+      return (n * 0.5 + Math.sin(6.28 * 1450 * t)) * 0.5 * Math.exp(-t * 85) + (t > 0.04 && end < 0 ? (Math.sin(6.28 * hz * t + 2.4 * Math.sin(6.28 * 47 * t)) * 0.13 + lp * 0.4) : 0)
+        + (end > 0 ? (lp * 2.4 + Math.sin(6.28 * 92 * end) * 0.9 + Math.sin(6.28 * 236 * end) * 0.35) * Math.exp(-end * (open ? 16 : 11)) : 0);
+    });
+    this.play(b, open ? 0.7 : 0.95, at, { ref: 8 });
+  }
   device(at: Vec3, kind: 'pulse' | 'urgent' | 'defuse'): void {
     if (!this.ctx) return;
     const click = kind === 'defuse', freq = kind === 'urgent' ? 2280 : 1690;

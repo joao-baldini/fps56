@@ -2,7 +2,7 @@ import { getNavMeshPositionsAndIndices, init, NavMeshQuery, type NavMesh, type O
 import { generateSoloNavMesh } from '@recast-navigation/generators';
 import { HULL, STAND_H, STEP_H } from './constants.ts';
 import { type Vec3, clone, dist, dist2d, v3 } from './math.ts';
-import type { World } from './world.ts';
+import { World } from './world.ts';
 import { CLIP } from './trimesh.ts';
 import type { GameMap } from './maps/builder.ts';
 
@@ -19,7 +19,8 @@ export const initNav = (): Promise<void> => (ready ??= init().catch((e: unknown)
 
 const cache = new WeakMap<GameMap, Nav>();
 /** Uma malha por mapa: serve a todas as partidas e a todos os bots. */
-export function navFor(map: GameMap, world: World): Nav { let n = cache.get(map); if (!n) cache.set(map, (n = new Nav(world, map))); return n; }
+/** Quem abre portas passa por elas: a malha é feita com todas abertas. */
+export function navFor(map: GameMap, world: World): Nav { let n = cache.get(map); if (!n) cache.set(map, (n = new Nav(map.doors ? new World(map.solids, map.ladders) : world, map))); return n; }
 
 const EXT = { x: 1.3, y: 2.2, z: 1.3 };
 

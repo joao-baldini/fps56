@@ -1,7 +1,9 @@
 // Percorre um mapa importado andando, caindo e pulando a partir dos nascimentos.
-// node tools/mapa-piso.mjs <prison|hangar> [saida.json]: mostra vazamentos e lugares altos e grava o piso do radar em src/shared/maps/<id>Piso.ts.
+// Com --telhados, tampa antes todo telhado, marquise e topo de muro alcançável (src/shared/maps/<id>Telhados.ts) e repete até não sobrar nenhum.
+// node tools/mapa-piso.mjs <prison|hangar> [saida.json] [--telhados]: mostra vazamentos e lugares altos e grava o piso do radar em src/shared/maps/<id>Piso.ts.
 import fs from 'node:fs';
-const R = new URL('../src/shared/', import.meta.url).href, [id, dump] = process.argv.slice(2);
+import { spawnSync } from 'node:child_process';
+const R = new URL('../src/shared/', import.meta.url).href, args = process.argv.slice(2), roofs = args.includes('--telhados'), [id, dump] = args.filter((a) => !a.startsWith('--'));
 const { fit } = await import(R + 'maps/shell.ts'), { getMap } = await import(R + 'maps/index.ts'), { World } = await import(R + 'world.ts');
 const d = fs.readFileSync(new URL(`../src/client/render/mapas/${id}.bin`, import.meta.url)), map = getMap(id); fit(map, d.buffer.slice(d.byteOffset, d.byteOffset + d.length));
 const w = new World(map.solids, map.ladders), mesh = w.shell.mesh, G = 0.25, H = 0.4064, HS = 0.6858, HT = 0.9144, STEP = 0.4572, [X0, Z0, X1, Z1] = map.bounds, t0 = performance.now();
@@ -22,6 +24,24 @@ console.log(id, 'pontos', nodes.length, 'quedas sem chão', voids, ((performance
 const out = nodes.filter((n) => n.x < X0 || n.x > X1 || n.z < Z0 || n.z > Z1); console.log('fora dos limites', out.length, out.slice(0, 5).map((n) => [n.x, n.y, n.z].map((q) => +q.toFixed(1)).join()).join(' ; '));
 if (dump) fs.writeFileSync(dump, JSON.stringify(nodes.map((n) => [n.x, n.y, n.z, n.d, n.how, n.from].map((q) => +q.toFixed(2)))));
 
+// ---- telhados: superfície a que só se chega pulando e que fica mais de 2,5 m acima do chão ao lado
+if (roofs) {
+  const HIGH = 2.5, walk = new Set(), grow = (q, ok, st, out) => { while (q.length) { const i = q.pop(), n = nodes[i]; for (const [a, b] of D) for (const m of seen.get(key(Math.round(n.x / G) + a, Math.round(n.z / G) + b)) ?? []) if (!out.has(m) && ok(m) && Math.abs(nodes[m].y - n.y) < st) { out.add(m); q.push(m); } } return out; };
+  const first = nodes.flatMap((n, i) => (n.from < 0 ? [i] : [])); first.forEach((i) => walk.add(i)); grow(first, () => true, STEP, walk);
+  const near = (n) => { let best = 1e9, y = 0; for (let r = 0; r < 14 && best > 1e8; r++) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; for (const m of seen.get(key(Math.round(n.x / G) + a, Math.round(n.z / G) + b)) ?? []) if (walk.has(m) && nodes[m].y < n.y && Math.hypot(a, b) < best) { best = Math.hypot(a, b); y = nodes[m].y; } } return best > 1e8 ? -99 : y; };
+  const file = new URL(`../src/shared/maps/${id}Telhados.ts`, import.meta.url), cell = new Map(), done = new Set(); let bad = 0;
+  nodes.forEach((n, i) => {
+    if (walk.has(i) || done.has(i)) return; const c = grow([i], (m) => !walk.has(m) && !done.has(m), 0.46, new Set([i])), l = [...c]; l.forEach((m) => done.add(m));
+    const up = l.map((m) => nodes[m].y - near(nodes[m])).sort((a, b) => a - b); if (up[up.length >> 1] < HIGH) return; bad += l.length;
+    const firm = l.map((m) => { const q = nodes[m], g = w.sweep(v(q.x, q.y + 0.3, q.z), v(q.x, q.y - 0.3, q.z), 0.01, 0.01, 0.01); return g.fraction < 1; }), at = new Set(l.flatMap((m, k) => (firm[k] ? [key(Math.round(nodes[m].x / G), Math.round(nodes[m].z / G))] : [])));
+    // na beirada só conta o que está sobre o telhado, para a cabeça não bater no vazio ao lado dele
+    l.forEach((m, k) => { const q = nodes[m], a = Math.round(q.x / G), b = Math.round(q.z / G); if (!firm[k]) for (let e = -2; e <= 2; e++) for (let f = -2; f <= 2; f++) if (at.has(key(a + e, b + f))) return; const h = Math.floor(q.y * 2) + 1, o = key(a, b); if (!cell.has(o) || cell.get(o) > h) cell.set(o, h); });
+  });
+  const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8').match(/= (\[.*\]);/s)[1]) : [], add = [];
+  for (const k of [...cell.keys()].sort((a, b) => a - b)) { if (!cell.has(k)) continue; const h = cell.get(k), i = Math.floor(k / 4096) - 2000, z = (k % 4096) - 2000; let W = 1, E = 1; while (cell.get(key(i, z + W)) === h) W++; for (;;) { let ok = true; for (let r = 0; r < W && ok; r++) ok = cell.get(key(i + E, z + r)) === h; if (!ok) break; E++; } for (let a = 0; a < E; a++) for (let r = 0; r < W; r++) cell.delete(key(i + a, z + r)); add.push([i * G - G / 2, z * G - G / 2, (i + E) * G - G / 2, (z + W) * G - G / 2, h / 2]); }
+  console.log('telhados: pontos', bad, 'blocos novos', add.length, 'total', old.length + add.length);
+  if (add.length) { fs.writeFileSync(file, `// Gerado por tools/mapa-piso.mjs --telhados. Não editar à mão.\n/** Blocos só para o corpo em cima de telhados e muros: [x0, z0, x1, z1, y de baixo]. */\nexport const telhados: readonly (readonly number[])[] = ${JSON.stringify([...old, ...add])};\n`); process.exit(spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit' }).status ?? 1); }
+}
 // ---- piso do radar: quadrados de 25 cm em volta de cada ponto; tipo 0 aberto, 1 coberto, 2 objeto baixo, 3 objeto alto
 const base = nodes.filter((n) => n.how === 0 || true), cells = new Map(), done = new Set();
 const floorAt = (x, y, z) => { const g = w.sweep(v(x, y, z), v(x, y - 6, z), 0.001, 0.001, 0.001); return g.fraction < 1 && !g.startSolid ? g.pos.y : -99; };

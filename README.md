@@ -16,7 +16,7 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Practice:** qualquer mapa só para você, com noclip (N), dinheiro, munição e granadas infinitos. Bots entram pelo Tab.
 - **Loja por lado:** TR e CT compram armas diferentes, como no CS. Fora da Bomba, com tudo grátis, dá para escolher dos dois lados.
 - **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada, Practice e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
-- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **De TDM:** Hangar, além dos mapas de Bomba e Mata-mata. **Mapas de Bomba e Mata-mata:** Duna, Toscana e Reator, com a estrutura de rotas de Dust2, Inferno e Cache, além de Medina, Usina e Orla. **Só de Bomba:** Prison (prisão abandonada na neve), Santorini (as rotas da Mirage numa vila branca das Cíclades, com mar em volta), Azulejo, Cais e Ladeira.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **De TDM:** Hangar, além dos mapas de Bomba e Mata-mata. **Mapas de Bomba e Mata-mata:** Duna, Toscana e Reator, com a estrutura de rotas de Dust2, Inferno e Cache, além de Medina, Usina e Orla. **Só de Bomba:** Prison (prisão abandonada na neve; a porta dupla do A abre com E e dá na lavanderia), Santorini (as rotas da Mirage numa vila branca das Cíclades, com mar em volta), Azulejo, Cais e Ladeira.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Morto na rodada:** você assiste em primeira pessoa, pelos olhos do companheiro, com a arma, a vida e a munição dele. Clique passa para o próximo, espaço alterna com a câmera de fora.
@@ -54,7 +54,7 @@ npm run dev
 | Ajustar uma arma | `src/shared/weapons.ts` |
 | Criar um mapa 1v1 | `src/shared/maps/index.ts` |
 | Mudar a Santorini | `src/shared/maps/mirage.ts` (rotas, luz e as vistas para o mar em `VISTA`), `src/client/render/mirageMesh.ts` (cores e materiais) e `cicladico.ts` (igrejas, moinho, flores, ilhas) |
-| Mapas vindos de `.glb` | `tools/glb-mapa.mjs` converte o arquivo para `src/client/render/mapas/<id>.bin` (malha, texturas e luz gravada), `src/shared/maps/pacote.ts` liga a malha à física, `src/shared/maps/<id>.ts` traz divisa, teto, nascimentos, pontos e jogadas dos bots; depois rode `tools/mapa-piso.mjs <id>`, que percorre o mapa, avisa de vazamentos e grava o radar |
+| Mapas vindos de `.glb` | `tools/glb-mapa.mjs` converte o arquivo para `src/client/render/mapas/<id>.bin` (malha, texturas e luz gravada), `src/shared/maps/pacote.ts` liga a malha à física, `src/shared/maps/<id>.ts` traz divisa, teto, nascimentos, pontos e jogadas dos bots; depois rode (com `--telhados` para tampar telhados e topos de muro) `tools/mapa-piso.mjs <id>`, que percorre o mapa, avisa de vazamentos e grava o radar |
 | Objetos da Santorini | `src/shared/maps/vila.ts` (barco, capela, barris, ânforas, caixotes: sólidos no lugar da van, da guarita e dos paletes do arquivo), `src/client/render/vilaDeco.ts` (acabamento e mercadorias). Ao mudar um volume, rode `tools/mirage-vila.mjs` e `tools/mirage-clips.mjs` |
 | Colisão da Santorini | `src/shared/maps/shell.ts` liga a malha desenhada (`mirage.bin`) à física; `src/shared/trimesh.ts` faz o raio e a varredura; `tools/mirage-clips.mjs` refaz os bloqueios de telhado e o radar (`mirageData.ts`) |
 | Mudar Duna, Toscana ou Reator | `src/shared/maps/duna.ts`, `toscana.ts` e `reator.ts`, montados com `town.ts`; `play` guarda as posições dos bots |

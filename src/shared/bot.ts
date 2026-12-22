@@ -1,3 +1,4 @@
+import { doorAhead } from './doors.ts';
 import { rival } from './modes.ts';
 import { BehaviourTree, State } from 'mistreevous';
 import { tuned } from './maps/builder.ts';
@@ -169,6 +170,7 @@ export class Bot implements Brain {
   private follow(): number {
     const { m, p, t } = this; while (this.pi < this.path.length && dist2d(p.pos, this.path[this.pi]) < (this.pi === this.path.length - 1 ? 0.35 : 0.5)) this.pi++;
     if (this.pi >= this.path.length) { if (t > this.repathAt && this.goal && dist2d(p.pos, this.goal) > 2.5) this.go(this.goal, this.key); return 0; }
+    if (doorAhead(m.map.doors, m.doors, p.pos, this.path, this.pi) >= 0 && !(p.prevB & Btn.USE)) this.b |= Btn.USE;
     const q = this.path[this.pi]; let dx = q.x - p.pos.x, dz = q.z - p.pos.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     const vent=m.map.crawl;
     if (vent && Math.abs(p.pos.z-vent[0].z)<1.2 && p.pos.x>vent[0].x-0.36 && p.pos.x<vent[1].x+0.36 &&

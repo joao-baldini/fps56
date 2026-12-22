@@ -1,3 +1,4 @@
+import { doorAt, shutBox } from './doors.ts';
 import { PRO_TEAMS } from './skills.ts';
 import { DT, TICK_RATE, MAX_MONEY, Btn, HULL, STAND_H, CROUCH_H, RUN_SPEED, U } from './constants.ts';
 import { type Vec3, v3, clone, dist, dist2d, dirFrom, dot, lerpV, lerpAngle, lerp, mad, normalize, rng, scale, sub, len, len2d, clamp } from './math.ts';
@@ -138,7 +139,7 @@ export class Match {
 
   constructor(o: MatchOpts) {
     this.map = o.map;
-    this.world = o.world ?? new World(o.map.solids, o.map.ladders);
+    this.world = o.world ?? new World(o.map.solids, o.map.ladders, o.map.doors);
     this.mode = MODES[o.mode];
     this.target = o.target ?? this.mode.target; this.slots = o.slots ?? [Math.ceil(this.mode.size / 2), Math.floor(this.mode.size / 2)];
     this.free = !this.mode.ladder && !(this.mode.rounds && o.economy);
@@ -259,7 +260,7 @@ export class Match {
       for (const { p } of this.clients.values()) { p.money = ECO.start; p.alive = false; p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = false; }
       this.emit({ k: 'half' });
     }
-    this.clearEnts();
+    this.clearEnts(); this.doors = 0; this.doorAt = []; this.world.setDoors(0);
     this.reports = [];
     this.ready.clear();
     this.bomb = { state: 'none', pos: v3(), site: '', at: 0, end: 0 };
@@ -836,7 +837,19 @@ export class Match {
       c.stride += sp * DT;
       if (c.stride > 1.9) { c.stride = 0; this.noise(p.pos, 20, p.id, 'step'); }
     }
-    this.pickup(c, !!usePress);
+    this.pickup(c, !!usePress && !this.useDoor(c, !!ctx.frozen));
+  }
+
+  /** Abre ou fecha a porta em que se mira. Bot só abre, e a que estiver no caminho dele. */
+  private useDoor(c: Client, frozen: boolean): boolean {
+    const p = c.p, l = this.map.doors; if (!l || frozen || this.act?.pid === p.id) return false;
+    const i = c.brain ? l.findIndex((d, k) => !(this.doors >> k & 1) && Math.abs(p.pos.z - d.z) < 1.7 && p.pos.x > d.x0 - 0.7 && p.pos.x < d.x1 + 0.7 && Math.abs(p.pos.y - d.y0) < 1.3) : doorAt(l, this.doors, eyePos(p), dirFrom(p.yaw, p.pitch));
+    if (i < 0) return false; if (this.time < (this.doorAt[i] ?? 0)) return true;
+    const d = l[i], open = !(this.doors >> i & 1), [x0, , z0, x1, , z1] = shutBox(d), R = HULL + 0.04;
+    // alguém no vão: a folha não fecha por dentro de ninguém
+    if (!open && [...this.clients.values()].some(({ p: q }) => q.alive && q.pos.x > x0 - R && q.pos.x < x1 + R && q.pos.z > z0 - R && q.pos.z < z1 + R && q.pos.y < d.y1 && q.pos.y + STAND_H > d.y0)) return true;
+    this.doorAt[i] = this.time + 0.45; this.doors ^= 1 << i; this.world.setDoors(this.doors);
+    const pos = v3((d.x0 + d.x1) / 2, d.y0 + 1.1, d.z); this.emit({ k: 'door', i, open, pos }); this.noise(pos, 18, p.id, 'other'); return true;
   }
 
   private knife(c: Client, heavy: boolean, fresh: boolean, rt: number): void {
@@ -953,10 +966,12 @@ export class Match {
     if (c.queue.length > 32) c.queue.splice(0, c.queue.length - 32);
   }
 
+  /** Um bit por porta aberta, e quando cada uma aceita outro toque. */
+  doors = 0; private doorAt: number[] = [];
   info(): MatchInfo {
     return {
       phase: this.phase, mode: this.mode.id, round: this.round, score: [...this.score], target: this.target, time: this.time, phaseEnd: this.phaseEnd,
-      sides: [...this.sides], bomb: this.bomb, act: this.act, winner: this.winner, again: [...this.rematch], ready: [...this.ready], lossStreak: [...this.lossStreak], free: this.free, slots: [...this.slots],
+      sides: [...this.sides], bomb: this.bomb, act: this.act, winner: this.winner, again: [...this.rematch], ready: [...this.ready], lossStreak: [...this.lossStreak], free: this.free, slots: [...this.slots], doors: this.doors,
     };
   }
 

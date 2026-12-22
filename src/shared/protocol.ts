@@ -44,6 +44,8 @@ export interface MatchInfo {
   free: boolean;
   /** Vagas de cada equipe. */
   slots: [number, number];
+  /** Um bit por porta aberta. */
+  doors: number;
 }
 
 export interface NadeInfo { id: number; kind: NadeId; pos: Vec3; vel: Vec3 }
@@ -72,6 +74,7 @@ export type GameEvent =
   | { k: 'planted'; site: string; pos: Vec3 }
   | { k: 'defused' }
   | { k: 'pickup'; p: number }
+  | { k: 'door'; i: number; open: boolean; pos: Vec3 }
   | { k: 'level'; p: number; level: number; up: boolean }
   | { k: 'chat'; p: number; text: string }
   /** Aviso de rádio de um bot, só para a própria equipe. */

@@ -15,7 +15,7 @@ import { MATS } from '../../shared/materials.ts';
 
 const mats = new Map<string, THREE.Material>();
 /** Sombreador simples (Lambert) ou completo, com relevo tirado da própria textura. */
-function surface(m: MatId, own?: THREE.Texture): THREE.Material {
+export function surface(m: MatId, own?: THREE.Texture): THREE.Material {
   const k = m + settings.shader + (own?.uuid ?? ''); let o = mats.get(k); if (o) return o; if (m === 'glow' && !own) { mats.set(k, (o = new THREE.MeshBasicMaterial({ vertexColors: true }))); return o; } const map = own ?? texture(m), metal = MATS[m].step === 'metal';
   o = settings.shader === 'alto' ? new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: m === 'metal' || m === 'panel' ? 0.4 : 1.6, vertexColors: true, roughness: metal ? 0.55 : m === 'marble' || m === 'tiles' ? 0.5 : 0.92, metalness: metal ? 0.12 : 0 }) : new THREE.MeshLambertMaterial({ map, vertexColors: true });
   // relevo em quina muito rasante dá brilho infinito, que o bloom espalha pela tela inteira

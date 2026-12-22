@@ -10,7 +10,7 @@ import { MODES, type ModeId } from '../src/shared/modes.ts';
 await initNav();
 /** Roda uma partida inteira só de bots e devolve quantas vezes cada evento aconteceu. */
 export function play(mode: ModeId, id: string, o: { slots?: [number, number]; target?: number; seed?: number } = {}): { n: Record<string, number>; m: Match } {
-  const map = readyMap(id), world = new World(map.solids, map.ladders), nav = navFor(map, world), def = MODES[mode], m = new Match({ map, mode, world, seed: o.seed ?? 7, economy: def.bomb, slots: o.slots, target: o.target });
+  const map = readyMap(id), world = new World(map.solids, map.ladders, map.doors), nav = navFor(map, world), def = MODES[mode], m = new Match({ map, mode, world, seed: o.seed ?? 7, economy: def.bomb, slots: o.slots, target: o.target });
   const all = m.slots.flatMap((k, t) => Array.from({ length: k }, (_, i) => m.addPlayer(`b${t}${i}`, t, new Bot(nav, 'dificil', i * 2 + t + 1)))), n: Record<string, number> = {}; let sum = 0, ticks = 0;
   while (m.phase !== 'over' && m.time < 3000) { const t = performance.now(); m.tick(); sum += performance.now() - t; ticks++; for (const e of m.snapshot(all[0].p.id).ev) { if (e.k === 'throw') { const key = 'util:' + e.kind; n[key] = (n[key] ?? 0) + 1; } const k = e.k === 'round' ? `round:${e.reason}` : e.k; n[k] = (n[k] ?? 0) + 1; } for (const c of all) c.outbox = []; }
   const kills = all.reduce((s, c) => s + c.p.kills, 0);

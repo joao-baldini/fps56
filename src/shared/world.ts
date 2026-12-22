@@ -1,5 +1,6 @@
 import { type Vec3, v3, dot, cross, sub, normalize, mad, scale } from './math.ts';
 import { MATS, type MatId } from './materials.ts';
+import { type Door, doorSolid } from './doors.ts';
 import { CLIP, SHOT, type BoxClip, type TriMesh } from './trimesh.ts';
 
 export interface Solid {
@@ -85,10 +86,13 @@ export class World {
   private stamp: Uint32Array;
   private stampId = 0;
   private found: Brush[] = [];
+  /** Também estão em `brushes`; fechadas ou abertas conforme `setDoors`. */
+  readonly doors: Brush[] = [];
 
-  constructor(solids: Solid[], ladders: Ladder[] = []) {
+  constructor(solids: Solid[], ladders: Ladder[] = [], doors: readonly Door[] = []) {
     this.ladders = ladders; this.shell = shells.get(solids);
     for (const s of solids) if (s.clip || s.shot) this.brushes.push(makeBrush(s));
+    for (const d of doors) this.doors.push(makeBrush(doorSolid(d))); this.brushes.push(...this.doors);
     this.stamp = new Uint32Array(this.brushes.length);
     this.brushes.forEach((b, i) => {
       for (let cx = Math.floor(b.minX / CELL); cx <= Math.floor(b.maxX / CELL); cx++) {
@@ -101,6 +105,9 @@ export class World {
       }
     });
   }
+
+  /** Um bit por porta aberta: aberta, ela não barra nada. */
+  setDoors(open: number): void { this.doors.forEach((b, i) => { b.clip = b.shot = !(open >> i & 1); }); }
 
   /** Brush de fachada para o impacto numa face da malha: só o material conta. */
   private skin(tag: number): Brush {

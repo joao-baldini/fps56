@@ -3,12 +3,13 @@ import type { Game } from '../game.ts';
 import { settings, type Settings } from '../settings.ts';
 import { paintRadar, radarPlan, type Mark } from './radar.ts';
 import { hot, hot1, keyName, keysOf } from '../binds.ts';
-import { C4_SLOT, activeGun, activeId, activeWeapon, inaccuracy } from '../../shared/player.ts';
+import { C4_SLOT, activeGun, activeId, activeWeapon, eyePos, inaccuracy } from '../../shared/player.ts';
 import { GUN_LADDER, NADES, WEAPONS } from '../../shared/weapons.ts';
 import type { GameEvent, Report } from '../../shared/protocol.ts';
 import { TEAM_NAME } from '../render/character.ts';
 import { killIcon } from './killicons.ts';
-import { angDiff, anglesTo, type Vec3 } from '../../shared/math.ts';
+import { doorAt } from '../../shared/doors.ts';
+import { angDiff, anglesTo, dirFrom, type Vec3 } from '../../shared/math.ts';
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const $ = (h: string): HTMLElement => { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild as HTMLElement; };
@@ -115,6 +116,7 @@ export class Hud {
     if (act && by?.team === p.team) hint = `${act.type === 'plant' ? 'Plantando' : 'Desarmando'}${act.pid === p.id ? '' : `: ${esc(by.name)}`}<div class="bar"><i style="width:${Math.round(((m.time - act.start) / (act.end - act.start)) * 100)}%"></i></div>`;
     else if (p.alive && p.bomb && m.phase === 'live' && G.s.siteAt(p.pos)) hint = p.slot === C4_SLOT ? `Segure ${hot1('fire').toLowerCase()} ou ${hot1('use')} para plantar` : `Segure ${hot1('use')} para plantar`; else if (p.alive && planted && m.sides[p.team] === 1 && Math.hypot(p.pos.x - m.bomb.pos.x, p.pos.z - m.bomb.pos.z) < 1.7) hint = `Segure ${hot1('use')} para desarmar`;
     else { const d = p.alive && G.s.mode.rounds && G.snap.drops.find((q) => q.gun && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 1.5); if (d && d.gun) hint = `${hot1('use')} pega ${esc(WEAPONS[d.gun.id].name)}`; }
+    if (!hint && p.alive && !p.noclip) { const i = doorAt(G.s.map.doors, m.doors, eyePos(p), dirFrom(G.yaw, G.pitch)); if (i >= 0) hint = `${hot1('use')} ${m.doors >> i & 1 ? 'fecha' : 'abre'} a porta`; }
     if (!hint && wait) hint = `Esperando jogadores. Abra o placar com ${hot1('score')} para adicionar bots.`; const seen = !p.alive && G.snap.players.find((q) => q.id === G.watch); this.el.spec.hidden = !seen; if (seen) this.set('spec', `<b class="c${seen.team}">${esc(seen.name)}</b><small>Clique: próximo. ${hot1('jump')}: câmera</small>`);
     this.el.hint.hidden = !hint; if (hint) this.set('hint', hint);
 

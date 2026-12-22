@@ -1,3 +1,4 @@
+import type { Door } from '../doors.ts';
 import { type Vec3, cross, dot, normalize, sub, v3 } from '../math.ts';
 import type { MatId } from '../materials.ts';
 import type { Ladder, Solid } from '../world.ts';
@@ -73,6 +74,8 @@ export interface GameMap {
   dmSpawns: Spawn[];
   /** Onde os bonecos posam no menu; sem ele, no primeiro nascimento. */
   stage?: Spawn;
+  /** Portas que abrem e fecham com a tecla de usar. */
+  doors?: Door[];
   sites: Site[];
   /** Nome dos lugares, do mais específico para o mais amplo: o bot avisa por eles e o radar mostra onde você está. */
   places?: Place[];

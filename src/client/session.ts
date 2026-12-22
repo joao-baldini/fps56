@@ -26,7 +26,7 @@ export abstract class Session {
   me!: PlayerState; prevMe!: PlayerState; off: Vec3 = v3();
   closed = '';
   protected queue: GameEvent[] = [];
-  constructor(map: GameMap, mode: ModeId) { this.map = map; this.mode = MODES[mode]; if (!mapReady(map)) throw new Error(`malha de ${map.id} ainda não chegou`); this.world = new World(map.solids, map.ladders); }
+  constructor(map: GameMap, mode: ModeId) { this.map = map; this.mode = MODES[mode]; if (!mapReady(map)) throw new Error(`malha de ${map.id} ainda não chegou`); this.world = new World(map.solids, map.ladders, map.doors); }
   /** Tick que você está vendo dos outros, para a compensação de latência. */
   abstract get rt(): number;
   abstract step(c: Cmd): void;
@@ -127,7 +127,7 @@ export class GuestSession extends Session {
   private wire: Wire; private buf: Snapshot[] = []; private pend: Cmd[] = []; private late: { n: number; e: GameEvent }[] = []; private view = 0; private heard = performance.now();
 
   constructor(map: GameMap, mode: ModeId, first: Snapshot, wire: Wire) {
-    super(map, mode); this.wire = wire; this.snap = this.from = this.to = first; this.me = this.prevMe = first.you!; this.buf = [first]; this.view = first.tick; this.queue.push(...first.ev);
+    super(map, mode); this.wire = wire; this.snap = this.from = this.to = first; this.me = this.prevMe = first.you!; this.world.setDoors(first.m.doors); this.buf = [first]; this.view = first.tick; this.queue.push(...first.ev);
     wire.onmsg = (s) => {
       const m = unpack<ToGuest>(s); if (!m) return; this.heard = performance.now();
       if (m.t === 's' && m.s?.you && m.s.m) { const players = unslim(m.pl); if (players) this.take({ ...m.s, players }); } else if (m.t === 'p') wire.fast(pack({ t: 'o', s: m.s }));
@@ -153,7 +153,7 @@ export class GuestSession extends Session {
   }
   private take(s: Snapshot): void {
     if (s.tick <= this.snap.tick) return;
-    this.snap = s; this.buf.push(s); if (this.buf.length > 48) this.buf.shift(); this.pend = this.pend.filter((c) => c.seq > s.ack);
+    this.snap = s; this.world.setDoors(s.m.doors); this.buf.push(s); if (this.buf.length > 48) this.buf.shift(); this.pend = this.pend.filter((c) => c.seq > s.ack);
     const p = copy(s.you!); let q = p; this.pend.forEach((c, i) => { if (i === this.pend.length - 1) q = copy(p); this.predict(p, c, false); });
     const d = sub(this.me.pos, p.pos); if (len(d) < 1.5 && this.me.alive === p.alive) this.off = v3(this.off.x + d.x, this.off.y + d.y, this.off.z + d.z); else this.off = v3();
     this.me = p; this.prevMe = q;

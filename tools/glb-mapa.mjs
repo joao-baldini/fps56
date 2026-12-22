@@ -18,8 +18,27 @@ if (!isMainThread) { const { a, b, ...d } = workerData; parentPort.postMessage(b
 const [id, file] = process.argv.slice(2), t0 = performance.now(), log = (...a) => console.log(((performance.now() - t0) / 1000).toFixed(1) + 's', ...a);
 /** Regiões de cada atlas, em fração da imagem: [u0, v0, u1, v1, material]; a última vale para o resto. */
 const ALL = [0, 0, 1, 1], R = (d, ...l) => [...l, [...ALL, d]];
+/** Corredor entre a porta dupla do A e a Lavanderia do Prison, com moldura e degraus; texturas do próprio mapa. */
+function corredor(quad) {
+  const A = 17.57, B = 21.09, a = 17.65, b = 21.01, F = 1.72, T = 4.05, C = 4.13, Z0 = 2.03, Z1 = 5.505, zf = 1.62, up = [0, 1, 0], dn = [0, -1, 0], px = [1, 0, 0], nx = [-1, 0, 0], pz = [0, 0, 1], nz = [0, 0, -1];
+  const verde = (k) => (p) => [p[k] * 0.1175, 2 + (p[1] - 1.99) * 0.0983], reboco = (p) => [p[2] * 0.12, 2.25 + (p[0] - A) * 0.045], moldura = (k) => (p) => [0.52 + 0.03 * Math.min(1, Math.abs(p[k] - (k ? zf : a)) / 0.4), 0.45 + (p[1] - F) * 0.175], trave = (p) => [0.52 + (p[1] - T) * 0.19 + Math.abs(p[2] - zf) * 0.05, 0.4 + (p[0] - A) * 0.16], degrau = (y) => (p) => [p[0] * 0.12, 2.63 + (p[1] - y + 0.1925) * 0.066], piso = (z) => (p) => [p[0] * 0.12, 2.64 + (p[2] - z) * 0.11], lado = (p) => [p[2] * 0.12, 2.632 + p[1] * 0.004];
+  const V = (x, y0, y1, z0, z1, n, uv, m) => quad([[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]], n, uv, m), W = (z, x0, x1, y0, y1, n, uv, m) => quad([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], n, uv, m), H = (y, x0, x1, z0, z1, n, uv, m) => quad([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], n, uv, m);
+  V(A, F, C, Z0, Z1, px, verde(2), 'atlas1'); V(B, F, C, Z0, Z1, nx, verde(2), 'atlas1'); H(C, A, B, Z0, Z1, dn, reboco, 'atlas1');
+  for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) { const w = (B - A) / 3, d = (Z1 - zf) / 3, x = A + i * w, z = zf + k * d; H(F, x, x + w, z, z + d, up, (p) => [0.85 + 0.15 * (p[0] - x) / w, 0.56 + 0.15 * (p[2] - z) / d], 'atlas5'); }
+  // encontro do corredor, mais largo, com os dois vãos: é onde a folha aberta encosta
+  for (const [z, n] of [[Z1, nz], [Z0, pz]]) { W(z, A, a, F, C, n, verde(0), 'atlas1'); W(z, b, B, F, C, n, verde(0), 'atlas1'); W(z, a, b, T, C, n, verde(0), 'atlas1'); }
+  // moldura do lado da Lavanderia, funda o bastante para receber os canos cortados
+  for (const [x, o, n, m] of [[a, 17.47, px, nx], [b, 21.19, nx, px]]) { V(x, F, T, zf, Z0, n, moldura(2), 'atlas5'); V(o, 0.95, 4.21, zf, 1.85, m, moldura(2), 'atlas5'); W(zf, Math.min(x, o), Math.max(x, o), 0.95, 4.21, nz, moldura(0), 'atlas5'); }
+  H(T, a, b, zf, Z0, dn, trave, 'atlas5'); H(4.21, 17.47, 21.19, zf, 1.85, up, trave, 'atlas5'); W(zf, a, b, T, 4.21, nz, trave, 'atlas5');
+  // quatro espelhos de 19 cm, do piso do corredor ao da Lavanderia
+  for (let i = 0; i < 4; i++) { const y = F - i * 0.1925, z = zf - i * 0.28; W(z, 17.47, 21.19, y - 0.1925, y, nz, degrau(y), 'atlas2'); if (i) { H(y, 17.47, 21.19, z, z + 0.28, up, piso(z), 'atlas2'); V(17.47, 0.93, y, z, z + 0.28, nx, lado, 'atlas2'); V(21.19, 0.93, y, z, z + 0.28, px, lado, 'atlas2'); } }
+}
 const CFG = {
   prison: {
+    // vãos abertos na malha: a folha da porta do A, a parede azul e os canos na frente dela; o sétimo valor limita o corte a um material
+    cut: [[17.6, 1.5, 5.506, 21.05, 4.1, 5.518, 'GlassWindow_LOD0'], [17.65, 1.72, 1.8, 21.01, 4.05, 1.88], [17.47, 1.02, 0.7, 21.19, 4.21, 1.835]], build: corredor,
+    // folhas da porta: figura e recorte [u0, v0, u1, v1] da esquerda e da direita
+    leaf: { img: 5, uv: [[0.21, 0.66, 0.44, 1], [0.12, 0.66, 0.35, 1]] },
     scale: 100, at: [3, 0.45, 0], play: [-52, -30, 44, 48], cell: 1.7, sky: 14, floor: 0.4,
     mats: {
       mask13: null, decals10: null, decals12: null,
@@ -56,6 +75,17 @@ const b = fs.readFileSync(file), n0 = b.readUInt32LE(12), j = JSON.parse(b.subar
 const mul = (a, c) => { const o = Array(16).fill(0); for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) for (let l = 0; l < 4; l++) o[k * 4 + i] += a[l * 4 + i] * c[k * 4 + l]; return o; };
 const rd = (ai) => { const a = j.accessors[ai], v = j.bufferViews[a.bufferView], nc = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type], f = { 5126: ['readFloatLE', 4], 5125: ['readUInt32LE', 4], 5123: ['readUInt16LE', 2], 5121: ['readUInt8', 1] }[a.componentType], st = v.byteStride || nc * f[1], o = (v.byteOffset || 0) + (a.byteOffset || 0), r = a.componentType === 5126 ? new Float32Array(a.count * nc) : new Uint32Array(a.count * nc); for (let k = 0; k < a.count; k++) for (let c = 0; c < nc; c++) r[k * nc + c] = bin[f[0]](o + k * st + c * f[1]); return r; };
 const raw = []; { const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], walk = (i, m) => { const q = j.nodes[i]; if (q.matrix) m = mul(m, q.matrix); else if (q.translation || q.rotation || q.scale) throw new Error('nó com TRS: ' + q.name); if (q.mesh !== undefined) for (const p of j.meshes[q.mesh].primitives) { const c = cfg.mats[j.materials[p.material].name]; if (c === undefined) throw new Error('material sem regra: ' + j.materials[p.material].name); if (!c) continue; const v = rd(p.attributes.POSITION), w = new Float32Array(v.length); for (let k = 0; k < v.length; k += 3) for (let d = 0; d < 3; d++) w[k + d] = (m[d] * v[k] + m[4 + d] * v[k + 1] + m[8 + d] * v[k + 2] + m[12 + d]) * cfg.scale + cfg.at[d]; raw.push({ c, v: w, uv: rd(p.attributes.TEXCOORD_0), idx: rd(p.indices) }); } for (const c of q.children || []) walk(c, m); }; for (const r of j.scenes[0].nodes) walk(r, I); }
+if (cfg.cut) for (const r of raw) {
+  const v = [...r.v], uv = [...r.uv], idx = [];
+  for (let i = 0; i < r.idx.length; i += 3) {
+    const t = [0, 1, 2].map((k) => { const q = r.idx[i + k]; return [r.v[q * 3], r.v[q * 3 + 1], r.v[q * 3 + 2], r.uv[q * 2], r.uv[q * 2 + 1]]; }), on = cfg.cut.filter((c) => (!c[6] || r.c === cfg.mats[c[6]]) && [0, 1, 2].every((d) => Math.max(...t.map((q) => q[d])) > c[d] && Math.min(...t.map((q) => q[d])) < c[d + 3]));
+    if (!on.length) { idx.push(r.idx[i], r.idx[i + 1], r.idx[i + 2]); continue; }
+    let l = [t]; for (const c of on) l = l.flatMap((poly) => { const keep = []; let rest = poly; for (let d = 0; d < 6 && rest.length > 2; d++) { const x = d % 3, g = d < 3 ? 1 : -1, ins = [], out = []; rest.forEach((p, k) => { const q = rest[(k + 1) % rest.length], e = (p[x] - c[d]) * g, f = (q[x] - c[d]) * g; if (e >= 0) ins.push(p); if (e <= 0) out.push(p); if (e * f < 0) { const m = p.map((w, o) => w + (q[o] - w) * e / (e - f)); ins.push(m); out.push(m); } }); if (out.length > 2) keep.push(out); rest = ins; } return keep; });
+    for (const o of l) for (let k = 1; k < o.length - 1; k++) for (const p of [o[0], o[k], o[k + 1]]) { idx.push(v.length / 3); v.push(p[0], p[1], p[2]); uv.push(p[3], p[4]); }
+  }
+  r.v = Float32Array.from(v); r.uv = Float32Array.from(uv); r.idx = Uint32Array.from(idx);
+}
+cfg.build?.((P, n, uv, m) => { const e = [0, 1, 2].map((k) => P[1][k] - P[0][k]), f = [0, 1, 2].map((k) => P[2][k] - P[0][k]), s = (e[1] * f[2] - e[2] * f[1]) * n[0] + (e[2] * f[0] - e[0] * f[2]) * n[1] + (e[0] * f[1] - e[1] * f[0]) * n[2]; raw.push({ c: cfg.mats[m], v: Float32Array.from(P.flat()), uv: Float32Array.from(P.flatMap(uv)), idx: s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2] }); });
 log('primitivas', raw.length);
 
 // ---- triângulos por lote (material + textura), subdivididos na área de jogo para a luz gravada
@@ -111,6 +141,7 @@ log('luz gravada em', memo.size, 'pontos');
 if (imgs.length) { const require = createRequire(import.meta.url), { chromium } = require('playwright'), br = await chromium.launch(), pg = await br.newPage();
   for (const i of imgs) { const v = j.bufferViews[j.images[j.textures[i]?.source ?? i].bufferView], src = 'data:image/png;base64,' + bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength).toString('base64'); const w = await pg.evaluate(async (s) => { const im = new Image(); im.src = s; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); return c.toDataURL('image/webp', 0.82).split(',')[1]; }, src), buf = Buffer.from(w, 'base64'); head.images.push({ at: put(buf), n: buf.length }); }
   await br.close(); }
+if (cfg.leaf) head.leaf = { img: imgs.indexOf(cfg.leaf.img), uv: cfg.leaf.uv };
 let H = Buffer.from(JSON.stringify(head)); H = Buffer.concat([H, Buffer.alloc((4 - (H.length & 3)) & 3, 32)]); const L = Buffer.alloc(4); L.writeUInt32LE(H.length);
 const out = new URL(`../src/client/render/mapas/${id}.bin`, import.meta.url); fs.writeFileSync(out, Buffer.concat([L, H, ...chunks]));
 log('gravado', (fs.statSync(out).size / 1048576).toFixed(2), 'MB', 'vértices', head.batches.reduce((s, q) => s + q.n, 0), 'triângulos', head.batches.reduce((s, q) => s + q.ni / 3, 0), 'imagens', (head.images.reduce((s, q) => s + q.n, 0) / 1048576).toFixed(2), 'MB');

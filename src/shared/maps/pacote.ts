@@ -5,7 +5,7 @@ import type { GameMap } from './builder.ts';
 
 /** Lote de triângulos com um material. Posições em `step` metros; os endereços contam a partir do fim do cabeçalho. */
 export interface Batch { mat: MatId; n: number; ni: number; pos: number; nor: number; col: number; idx: number; uv?: number; img?: number; pass?: number }
-export interface Pack { step: number; batches: Batch[]; images: { at: number; n: number }[]; data: ArrayBuffer; base: number }
+export interface Pack { step: number; batches: Batch[]; images: { at: number; n: number }[]; /** Folhas de porta: figura e recorte [u0, v0, u1, v1] da esquerda e da direita. */ leaf?: { img: number; uv: number[][] }; data: ArrayBuffer; base: number }
 /** Abre um .bin feito por tools/glb-mapa.mjs. */
 export function openPack(data: ArrayBuffer): Pack {
   const n = new Uint32Array(data, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n))) as Omit<Pack, 'data' | 'base'>;

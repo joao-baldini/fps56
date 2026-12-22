@@ -42,21 +42,23 @@ export const newMove = (): MoveState => ({
 export interface Body { pos: Vec3; crouch: number }
 interface Mover { pos: Vec3; vel: Vec3; yaw: number; pitch: number; crouch: number; onGround: boolean; mv: MoveState }
 
-const engines = new WeakMap<World, { cs: CsWorld; pc: PlayerController }>();
+const engines = new WeakMap<World, { cs: CsWorld; pc: PlayerController; doors: Brush[] }>();
 const u = (p: Vec3) => vec3(p.x / U, p.y / U, p.z / U);
 
-function engine(world: World): { cs: CsWorld; pc: PlayerController } {
+function engine(world: World): { cs: CsWorld; pc: PlayerController; doors: Brush[] } {
   let e = engines.get(world);
   if (!e) {
     const cs = new CsWorld();
-    for (const b of world.brushes) if (b.clip) {
+    const brush = (b: World['brushes'][number]): Brush => {
       const planes = [];
       for (let i = 0; i < b.n * 4; i += 4) planes.push({ normal: vec3(b.planes[i], b.planes[i + 1], b.planes[i + 2]), dist: b.planes[i + 3] / U });
-      cs.solids.push({ planes, min: vec3(b.minX / U, b.minY / U, b.minZ / U), max: vec3(b.maxX / U, b.maxY / U, b.maxZ / U) });
-    }
+      return { planes, min: vec3(b.minX / U, b.minY / U, b.minZ / U), max: vec3(b.maxX / U, b.maxY / U, b.maxZ / U) };
+    };
+    // portas mudam durante a partida: entram a cada tick, junto dos outros jogadores
+    for (const b of world.brushes) if (b.clip && !world.doors.includes(b)) cs.solids.push(brush(b));
     if (world.shell) cs.mesh = meshClip(world.shell.mesh);
     for (const l of world.ladders) cs.ladders.push({ ...brushFromAABB(u(l.min), u(l.max)), facing: vec3(l.facing.x, 0, l.facing.z) } satisfies LadderVolume);
-    engines.set(world, (e = { cs, pc: new PlayerController(cs, structuredClone(DEFAULT_SETTINGS), vec3()) }));
+    engines.set(world, (e = { cs, doors: world.doors.map(brush), pc: new PlayerController(cs, structuredClone(DEFAULT_SETTINGS), vec3()) }));
   }
   return e;
 }
@@ -84,8 +86,8 @@ export interface MoveResult { jumped: boolean; landed: number }
 
 /** Um tick de movimento. `run` é a velocidade máxima atual (arma, zoom e tranco), em m/s; `base` a da arma. */
 export function stepMove(p: Mover, buttons: number, still: boolean, run: number, world: World, dt: number, others: Body[]): MoveResult {
-  const { cs, pc } = engine(world), m = p.mv, s = pc.settings, i = pc.input;
-  cs.extra = others.map(bodyBrush);
+  const { cs, pc, doors } = engine(world), m = p.mv, s = pc.settings, i = pc.input;
+  cs.extra = others.map(bodyBrush); doors.forEach((d, k) => { if (world.doors[k].clip) cs.extra.push(d); });
 
   s.runSpeed = run / U; s.walkSpeed = s.runSpeed * WALK_MUL; s.crouchSpeed = s.runSpeed * CROUCH_MUL;
   const on = (b: number) => !still && (buttons & b) !== 0;

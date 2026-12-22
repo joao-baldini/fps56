@@ -10,6 +10,7 @@ import { NADES, WEAPONS } from '../shared/weapons.ts';
 import { MATS } from '../shared/materials.ts';
 import type { ClientAction, GameEvent, Snapshot } from '../shared/protocol.ts';
 import { applyVideo, buildWorld, lights } from './render/world.ts';
+import { Doors } from './render/doors.ts';
 import { Character } from './render/character.ts';
 import { ViewModel } from './render/viewmodel.ts';
 import { Effects } from './render/effects.ts';
@@ -43,11 +44,12 @@ export class Game {
   private drops = new Map<number, THREE.Object3D>(); private nades = new Map<number, THREE.Object3D>(); private bomb: THREE.Object3D;
   private onEvent: (e: GameEvent) => void;
 
+  private doors: Doors;
   constructor(pipe: Pipeline, s: Session, icons: Record<string, string>, hudEl: HTMLElement, onEvent: (e: GameEvent) => void, changed: (k: string) => void = () => {}) {
     this.pipe = pipe; this.s = s; this.icons = icons; this.onEvent = onEvent;
     this.sun = lights(this.scene, s.map);
     this.bomb = weaponModel('c4').root; this.bomb.visible = false;
-    this.scene.add(buildWorld(s.map, s.world), this.fx.root, this.bomb);
+    this.doors = new Doors(s.map); this.scene.add(buildWorld(s.map, s.world), this.doors.root, this.fx.root, this.bomb);
     const side = s.mode.bomb ? s.snap.m.sides[this.me.team] : this.me.team;
     this.vm = this.uniforms[side] = new ViewModel(pipe,side); this.hud = new Hud(this, hudEl);
     if (s.mode.train && s instanceof LocalSession) { this.train = new Trainer(s, (k) => { if (k === 'knife') this.act({ a: 'knife', item: settings.knife }); changed(k); }); this.scene.add(this.train.root); }
@@ -145,6 +147,7 @@ export class Game {
         break;
       case 'decoy': if (WEAPONS[e.w]) sound.shot(WEAPONS[e.w], false, e.pos, this.muffled(e.pos)); break;
       case 'bounce': sound.click('bounce', e.pos); break;
+      case 'door': sound.door(e.open, e.pos); break;
       case 'reload': { const o = pos(e.p), w = e.p === me ? activeWeapon(this.me) : null; if (w?.shellReload) sound.click('shell', o, 0.2); else { sound.click('mag', o, 0.35); sound.click('mag', o, Math.max(0.9, (w?.reload ?? 2.2) * 0.55)); sound.click('bolt', o, Math.max(1.3, (w?.reload ?? 2.2) * 0.82)); } break; }
       case 'alt': { const w = e.p === me ? activeWeapon(this.me) : null; sound.click(w?.alt === 'silencer' ? 'screw' : 'dry', pos(e.p)); if (w?.alt === 'silencer') sound.click('mag', undefined, 1.5); break; }
       case 'dry': if (e.p === me) sound.click('dry'); break;
@@ -260,7 +263,7 @@ export class Game {
       const l = this.s.from.nades.find((x) => x.id === n.id) ?? n, k = this.s.frac, sp = Math.hypot(n.vel.x, n.vel.y, n.vel.z);
       o.position.set(lerp(l.pos.x, n.pos.x, k), lerp(l.pos.y, n.pos.y, k), lerp(l.pos.z, n.pos.z, k)); o.rotation.x += dt * Math.min(9, sp * 1.4); o.rotation.z += dt * Math.min(5, sp);
     });
-    this.fx.setDecoys(to.decoys);
+    this.fx.setDecoys(to.decoys); if (this.doors.update(this.snap.m.doors, dt)) this.sun.shadow.needsUpdate = true;
     this.bomb.visible = b.state === 'planted' || b.state === 'defused'; this.bomb.position.set(b.pos.x, b.pos.y, b.pos.z);
     if (b.state === 'planted' && !(this.paused && !this.s.online)) { this.beep -= dt; if (this.beep <= 0) { this.beep = clamp((b.end - time) / 26, 0.11, 1); sound.device(b.pos, b.end-time < 5 ? 'urgent' : 'pulse'); } }
   }
