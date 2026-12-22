@@ -21,6 +21,12 @@ test('mensagens de fora não trazem HTML, protótipo nem números inválidos', (
   assert.equal(cleanName('<b>Zé</b>'), 'bZé/b'); assert.equal(cleanName(null), 'Jogador');
 });
 
+test('faca: o convidado escolhe a aparência, o anfitrião mostra e valor inválido vira a padrão', () => {
+  assert.deepEqual(cleanAction({ a: 'knife', item: 'karambit' }), { a: 'knife', item: 'karambit' }); assert.deepEqual(cleanAction({ a: 'knife', item: 'constructor' }), { a: 'knife', item: 'padrao' });
+  const h = new LocalSession(getMap('ringue'), 'duelo', { name: 'A', economy: false }); h.act({ a: 'knife', item: 'butterfly' }); h.step({ seq: 1, b: 0, yaw: 0, pitch: 0, sel: '', rt: 0 });
+  assert.equal(h.snap.players.find((p) => p.id === h.me.id)!.knife, 'butterfly');
+});
+
 /** Fio de mentira com atraso em ticks e perda no canal rápido. */
 function link(delay: number, loss: number): { a: Wire; b: Wire; tick(): void } {
   let n = 0, seed = 7; const q: { at: number; to: Wire; s: string }[] = [], rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

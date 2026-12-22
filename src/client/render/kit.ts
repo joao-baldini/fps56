@@ -34,13 +34,16 @@ type V3 = [number, number, number];
 export class Kit {
   private bins: Record<Finish, THREE.BufferGeometry[]> = { metal: [], matte: [], glow: [], steel: [], poly: [], wood: [] };
   private s: number;
+  /** Clareia os chanfros: metal gasto nas quinas. 1 = desligado. */
+  edge = 1;
   constructor(s = 1) { this.s = s; }
 
   add(g: THREE.BufferGeometry, color: number, f: Finish = 'matte'): this {
     const q = g.index ? g.toNonIndexed() : g;
     for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k);
-    const n = q.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(color);
-    for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+    const n = q.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(color), N = q.attributes.normal, worn = this.edge > 1 && f === 'steel' && g instanceof THREE.ExtrudeGeometry;
+    // chanfro = face que não é nem a tampa nem a lateral da silhueta
+    for (let i = 0; i < n; i++) { const m = Math.max(Math.abs(N.getX(i)), Math.abs(N.getY(i)), Math.abs(N.getZ(i))), x = Math.abs(N.getX(i)), k = worn && x > 0.2 && x < 0.97 && m < 0.97 ? this.edge : 1; a.set([c.r * k, c.g * k, c.b * k], i * 3); }
     q.setAttribute('color', new THREE.BufferAttribute(a, 3)); this.bins[f].push(q); return this;
   }
   box(w: number, h: number, d: number, at: V3, color: number, f: Finish = 'matte', rot: V3 = [0, 0, 0]): this {
@@ -61,6 +64,15 @@ export class Kit {
     const v = (l: [number, number][]) => l.map(([a, b]) => new THREE.Vector2(a, b)), sh = new THREE.Shape(v(pts)); for (const h of holes) sh.holes.push(new THREE.Path(v(h)));
     const g = new THREE.ExtrudeGeometry(sh, { depth: w - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, bevelOffset: -bevel * 0.5, curveSegments: 4 });
     g.translate(0, 0, -(w - bevel * 2) / 2).rotateY(Math.PI / 2).translate(x, 0, 0); return this.add(g, color, f);
+  }
+  /** Seção transversal [lado, altura] esticada ao longo do cano. */
+  bar(pts: [number, number][], f0: number, f1: number, color: number, f: Finish = 'steel', bevel = 0.15): this {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b))), { depth: f1 - f0 - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1, bevelOffset: -bevel });
+    g.translate(0, 0, -f1 + bevel); return this.add(g, color, f);
+  }
+  /** Peça torneada: [frente, raio] em volta do eixo do cano. */
+  lathe(pts: [number, number][], y: number, color: number, f: Finish = 'steel', sx = 1, sy = 1, seg = 24): this {
+    return this.add(new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(b, a)), seg).rotateX(-Math.PI / 2).scale(sx, sy, 1).translate(0, y, 0), color, f);
   }
   /** Mira aberta: moldura vazada centrada em (0, y), para enxergar o alvo através dela. */
   sight(y: number, f0: number, f1: number, r: number, color: number): this {

@@ -31,7 +31,7 @@ export class Game {
   yaw = 0; pitch = 0; held = 0; paused = true; done = false; foeSeen = false;
   readonly s: Session; readonly icons: Record<string, string>;
   private pipe: Pipeline; private vm: ViewModel; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
-  private acc = 0; private seq = 0; private sel = ''; private tap = 0; private dx = 0; private dy = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
+  private acc = 0; private seq = 0; private sel = ''; private tap = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
   private drops = new Map<number, THREE.Object3D>(); private nades = new Map<number, THREE.Object3D>(); private bomb: THREE.Object3D;
   private onEvent: (e: GameEvent) => void;
 
@@ -41,7 +41,7 @@ export class Game {
     this.bomb = weaponModel('c4').root; this.bomb.visible = false;
     this.scene.add(buildWorld(s.map, s.world), this.fx.root, this.bomb);
     this.vm = new ViewModel(pipe, this.me.team); this.hud = new Hud(this, hudEl);
-    this.yaw = this.me.yaw; this.events();
+    this.yaw = this.me.yaw; this.act({ a: 'knife', item: settings.knife });
   }
   get me(): PlayerState { return this.s.me; }
   get snap(): Snapshot { return this.s.snap; }
@@ -74,7 +74,7 @@ export class Game {
   }
   look(mx: number, my: number): void {
     const z = this.me.zoom ? settings.zoomSens / (activeWeapon(this.me).zoom?.[this.me.zoom - 1] ?? 1) : 1, k = 0.022 * DEG * settings.sens * z;
-    this.yaw -= mx * k; this.pitch = clamp(this.pitch - my * k, -1.55, 1.55); this.dx += mx; this.dy += my;
+    this.yaw -= mx * k; this.pitch = clamp(this.pitch - my * k, -1.55, 1.55);
   }
   releaseAll(): void { this.held = this.tap = 0; }
 
@@ -158,7 +158,7 @@ export class Game {
 
     this.fx.setZones(s.zones, m.time); this.fx.update(dt);
     const d = normalize(S.map.theme.sunDir); this.lit += ((S.world.clear(eye, mad(eye, d, 40)) ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 8));
-    this.vm.update(p, dt, sp, this.dx, this.dy, this.lit); this.dx = this.dy = 0;
+    const k = ((1 - VIEW_TRACK) / VIEW_TRACK) * DEG; this.vm.update(p, dt, sp, { yaw: this.yaw - this.px * DEG, pitch: this.pitch + this.py * DEG, px: this.px * k, py: this.py * k }, this.lit);
     const show = p.alive && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
     this.pipe.render(this.scene, this.cam, show ? this.vm : null); this.hud.update(dt);
   }
@@ -173,7 +173,7 @@ export class Game {
       u.c.root.visible = o.id !== me.id || (!me.alive && m.phase !== 'freeze');
       const at = v3(lerp(l.pos.x, o.pos.x, tp), lerp(l.pos.y, o.pos.y, tp), lerp(l.pos.z, o.pos.z, tp)); u.c.root.position.set(at.x, at.y, at.z);
       const v = len2d(o.vel), n = v > 0.1 ? normalize(v3(o.vel.x, 0, o.vel.z)) : v3(), cy = Math.cos(o.yaw), sy = Math.sin(o.yaw);
-      if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, weapon: o.w, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
+      if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, weapon: o.w, knife: o.knife, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
       if (o.id === me.id || !o.alive) continue;
       if (o.ground && v > LOUD) { u.stride += v * dt; if (u.stride > 1.9 && !(this.paused && !S.online)) { u.stride = 0; this.foot(at, true); } }
       const h = v3(at.x, at.y + 1.4, at.z), f = dirFrom(this.yaw, this.pitch), d = normalize(v3(h.x - eye.x, h.y - eye.y, h.z - eye.z));

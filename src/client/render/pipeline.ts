@@ -36,6 +36,8 @@ export class Pipeline {
   /** Chamar quando mudar resolução, serrilhado, oclusão ou bloom. */
   rebuild(): void {
     const rd = this.renderer, r = Math.max(0.25, (Math.min(devicePixelRatio, 1.5) * S.scale) / 100); rd.setPixelRatio(r); rd.setSize(Math.min(innerWidth, innerHeight * this.aspect), innerHeight, false);
+    // mira, marca de acerto e lunetas esticam junto com a imagem, como no CS:GO
+    document.documentElement.style.setProperty('--st', String(innerWidth / innerHeight / this.aspect));
     if (this.comp) { this.comp.passes.forEach((p) => p.dispose()); this.comp.dispose(); }
     const w = rd.domElement.width, h = rd.domElement.height, ms = S.aa.startsWith('msaa') ? Math.min(+S.aa.slice(4), rd.capabilities.maxSamples) : 0;
     this.comp = new EffectComposer(rd, new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: ms, depthTexture: S.ao ? new THREE.DepthTexture(w, h) : null })); this.comp.setPixelRatio(1); this.comp.setSize(w, h);

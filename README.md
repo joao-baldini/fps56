@@ -9,8 +9,9 @@ FPS tático 1v1 de navegador, no espírito do CS:GO.
 - **Modos:** Duelo, Bomba, Mata-mata e Corrida Armada. Colete, capacete e loja são grátis; dá para ligar a economia no menu.
 - **Mapas:** Poeira, Porto, Jardim e Ringue.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
+- **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, combate e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
-- **Leve:** modelos, texturas e sons são gerados por código, sem baixar assets.
+- **Leve:** armas, mapas, texturas e sons são gerados por código; o único arquivo de modelos é o das facas, com 0,6 MB.
 
 ## Rodar
 
@@ -34,6 +35,7 @@ npm run dev
 | Mudar as granadas | `src/shared/nades.ts` |
 | Mudar a rede | `src/client/session.ts` e `src/client/net.ts` |
 | Mudar o bot | `src/shared/bot.ts` |
+| Mudar a animação de uma faca | `src/client/render/knives.ts` |
 | Mudar um modelo 3D | `src/client/render/weapons.ts` e `character.ts` |
 
 `src/shared` não depende de tela nem de rede. `RECOIL_X` e `RECOIL_Y`, em `weapons.ts`, escalam o recuo de todas as armas.
@@ -51,6 +53,7 @@ Os dois navegadores se ligam direto, por WebRTC. Quem cria a sala roda a partida
 
 - Movimento: [8liam/cs-movement](https://github.com/8liam/cs-movement), Apache-2.0, em `src/shared/cs-movement`.
 - Padrões de recuo: [RoyZ-iwnl/spray.training](https://github.com/RoyZ-iwnl/spray.training), MIT, em `src/shared/spray`.
+- Facas: [Low Poly Knife Collection](https://sketchfab.com/3d-models/low-poly-knife-collection-000c0c7c9ee740a28469e3c393ae133d), de [BUttERflY_Bee](https://sketchfab.com/BUttERflY_Bee), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: peças separadas, escala e texturas reduzidas. A faca padrão e as animações são do projeto.
 - Conexão: [PeerJS](https://github.com/peers/peerjs), MIT. Desenho: [three.js](https://threejs.org), MIT.
 
 Projeto de fã, sem ligação com a Valve. Nenhum arquivo do CS:GO é usado.

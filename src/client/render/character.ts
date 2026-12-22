@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Kit } from './kit.ts';
 import { weaponModel, type WeaponModel } from './weapons.ts';
+import { knifeModel } from './knives.ts';
 import { joints } from '../../shared/combat.ts';
 import { WEAPONS } from '../../shared/weapons.ts';
 import { clamp, lerp } from '../../shared/math.ts';
@@ -17,7 +18,7 @@ const SKINS: Skin[] = [
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const DOWN = V(0, -1, 0);
 
-export interface CharView { yaw: number; pitch: number; crouch: number; speed: number; moveX: number; moveZ: number; ground: boolean; weapon: string; alt?: boolean; reloading: boolean; kick: number; alive: boolean; deadT: number; deadDir: number }
+export interface CharView { yaw: number; pitch: number; crouch: number; speed: number; moveX: number; moveZ: number; ground: boolean; weapon: string; knife?: string; alt?: boolean; reloading: boolean; kick: number; alive: boolean; deadT: number; deadDir: number }
 
 /** Boneco articulado por IK. As juntas usam os mesmos números das hitboxes do servidor. */
 export class Character {
@@ -70,8 +71,9 @@ export class Character {
   }
 
   update(v: CharView, dt: number): void {
-    if (v.weapon !== this.gunId) {
-      this.gunId = v.weapon; this.hold.clear(); this.gun = weaponModel(v.weapon); this.hold.add(this.gun.root); if (v.weapon === 'dualies') { const t = weaponModel(v.weapon).root; t.position.set(-0.17, 0, 0); this.hold.add(t); }
+    const kn = v.weapon === 'knife' && v.knife && v.knife !== 'padrao' ? knifeModel(v.knife) : null, key = kn?.ok ? `knife:${v.knife}` : v.weapon;
+    if (key !== this.gunId) {
+      this.gunId = key; this.hold.clear(); this.gun = weaponModel(v.weapon); if (kn?.ok) { kn.root.position.set(0, -0.02, 0.01); this.hold.add(kn.root); } else this.hold.add(this.gun.root); if (v.weapon === 'dualies') { const t = weaponModel(v.weapon).root; t.position.set(-0.17, 0, 0); this.hold.add(t); }
     }
     const gun = this.gun!; gun.sil.visible = !v.alt; const w = WEAPONS[v.weapon], j = joints(v.crouch), moving = clamp(v.speed / 5, 0, 1);
     this.walk += v.speed * dt * 2.35;

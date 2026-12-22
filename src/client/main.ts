@@ -14,8 +14,9 @@ import { GuestSession, LocalSession, type Session } from './session.ts';
 import { joinRoom, openRoom, type NetError, type Wire } from './net.ts';
 import { drawPlan } from './ui/radar.ts';
 import { esc } from './ui/hud.ts';
-import { drawPreview, optionsHtml, readInput, setDemo, setTab } from './ui/options.ts';
-import { makeIcons } from './render/icons.ts';
+import { drawPreview, optionsHtml, readInput, setDemo, setPics, setTab } from './ui/options.ts';
+import { knifeIcons, makeIcons } from './render/icons.ts';
+import { knivesReady } from './render/knives.ts';
 import { applyVideo, buildWorld, lights } from './render/world.ts';
 import { refreshTextures } from './render/textures.ts';
 import { Pipeline } from './render/pipeline.ts';
@@ -33,7 +34,7 @@ try { pipe = new Pipeline(new THREE.WebGLRenderer({ canvas, antialias: false, po
 }
 let fitT = 0;
 addEventListener('resize', () => { clearTimeout(fitT); fitT = window.setTimeout(() => pipe.rebuild(), 80); });
-const icons = makeIcons();
+const icons = makeIcons(); setPics(icons); void knivesReady.then(() => { Object.assign(icons, knifeIcons()); if (open === 'settings') panel('settings'); });
 
 // ------------------------------------------------------------------ vitrine
 let show: { scene: THREE.Scene; map: string; sun: THREE.DirectionalLight } | null = null;
@@ -191,6 +192,7 @@ overlay.addEventListener('click', (ev) => {
   if (d.buy) { game!.act({ a: 'buy', item: d.buy }); sound.click('buy'); shop(); return; }
   if (b.type === 'submit' && b.form) return; sound.click('ui');
   if (d.tab) { setTab(d.tab); panel('settings'); $(`[data-tab=${d.tab}]`).focus(); return; }
+  if (d.knife) { settings.knife = d.knife; save(); game?.act({ a: 'knife', item: d.knife }); panel('settings'); $(`[data-knife=${d.knife}]`).focus(); return; }
   if (d.demo) { setDemo(d.demo); overlay.querySelectorAll('[data-demo]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); return; }
   switch (d.do) {
     case 'resume': close(); void lock(); break;

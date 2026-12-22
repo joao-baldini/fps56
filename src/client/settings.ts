@@ -21,14 +21,14 @@ export const PRESETS: Record<Exclude<Preset, 'custom'>, Graphics> = {
 export interface Settings extends Graphics {
   name: string; sens: number; zoomSens: number; volume: number;
   preset: Preset; aspect: number; fpsMax: number; showFps: boolean; bright: number; contrast: number; satur: number; sharp: number;
-  vmFov: number; vmX: number; vmY: number; vmZ: number; leftHand: boolean; vmBob: number;
+  vmFov: number; vmX: number; vmY: number; vmZ: number; knife: string; leftHand: boolean; vmBob: number;
   crossColor: string; crossSize: number; crossGap: number; crossThick: number; crossOutline: number; crossAlpha: number; crossDot: boolean; crossT: boolean; crossDyn: boolean;
   map: string; mode: string; diff: string; economy: boolean;
 }
 export const DEFAULTS: Settings = {
   name: 'Você', sens: 1.6, zoomSens: 1, volume: 0.6,
   preset: 'alto', ...PRESETS.alto, aspect: 0, fpsMax: 0, showFps: true, bright: 100, contrast: 100, satur: 100, sharp: 0,
-  vmFov: 60, vmX: 1, vmY: 1, vmZ: -1, leftHand: false, vmBob: 100,
+  vmFov: 60, vmX: 1, vmY: 1, vmZ: -1, knife: 'padrao', leftHand: false, vmBob: 100,
   crossColor: '#5dff7f', crossSize: 6, crossGap: 3, crossThick: 2, crossOutline: 1, crossAlpha: 100, crossDot: false, crossT: false, crossDyn: true,
   map: 'poeira', mode: 'duelo', diff: 'medio', economy: false,
 };

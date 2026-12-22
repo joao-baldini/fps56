@@ -4,6 +4,7 @@ import { drawPlan } from './radar.ts';
 import { activeGun, activeId, activeWeapon, inaccuracy } from '../../shared/player.ts';
 import { GUN_LADDER, NADES, WEAPONS } from '../../shared/weapons.ts';
 import type { GameEvent, Report } from '../../shared/protocol.ts';
+import { killIcon } from './killicons.ts';
 import { angDiff, anglesTo, type Vec3 } from '../../shared/math.ts';
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -42,16 +43,18 @@ export class Hud {
     const G = this.game, me = G.me.id, name = (id: number) => esc(G.snap.players.find((p) => p.id === id)?.name ?? '');
     if (e.k === 'hit') { if (e.a === me && e.v !== me) { this.hit = 0.22; this.el.hitm.style.color = e.hs ? '#ffd21f' : '#fff'; } if (e.v === me) { this.hurt = Math.min(1, 0.35 + e.dmg / 70); this.from = G.snap.players.find((p) => p.id === e.a)?.pos ?? e.pos; } }
     else if (e.k === 'kill') {
-      const t = (id: number) => G.snap.players.find((p) => p.id === id)?.team ?? 0, tags = [e.hs && 'cabeça', e.wall && 'pela parede', e.smoke && 'na fumaça', e.blind && 'cego', e.noscope && 'sem luneta', e.air && 'no ar'].filter(Boolean).join(', ');
-      const d = $(`<div class="plate">${e.a >= 0 && e.a !== e.v ? `<span class="c${t(e.a)}">${name(e.a)}</span>` : ''}${G.icons[e.w] ? `<img src="${G.icons[e.w]}" alt="${esc(WEAPONS[e.w].name)}">` : '<span>caiu</span>'}${tags ? `<small>${tags}</small>` : ''}<span class="c${t(e.v)}">${name(e.v)}</span></div>`); this.el.feed.prepend(d); setTimeout(() => d.remove(), 6000);
+      const t = (id: number) => G.snap.players.find((p) => p.id === id)?.team ?? 0, by = G.snap.players.find((p) => p.id === e.a), on = (k: 'blind' | 'air' | 'noscope' | 'smoke' | 'wall' | 'hs') => (e[k] ? killIcon(k) : ''), pic = e.w === 'knife' ? this.pic(by?.knife ?? '') : G.icons[e.w];
+      const d = $(`<div class="plate ${e.a === me && e.v !== me ? 'mine' : ''}">${on('blind')}${e.a >= 0 && e.a !== e.v ? `<span class="c${t(e.a)}">${name(e.a)}</span>` : ''}${on('air')}${pic ? `<img src="${pic}" alt="${esc(WEAPONS[e.w].name)}">` : killIcon('fall')}${on('noscope')}${on('smoke')}${on('wall')}${on('hs')}<span class="c${t(e.v)}">${name(e.v)}</span></div>`); this.el.feed.prepend(d); setTimeout(() => d.remove(), 6000);
       if (e.a === me && e.v !== me) this.hit = 0.4;
     } else if (e.k === 'flash') { this.hold = Math.max(this.hold, e.hold); this.fade = Math.max(this.fade, e.fade); this.white = 1; }
-    else if (e.k === 'phase') { if (e.phase === 'live') this.say('Valendo!', '', 1.2); else if (e.phase === 'freeze') this.say(G.s.mode.rounds ? `Rodada ${e.round}` : 'Prepare-se', G.s.mode.ladder ? '' : 'B abre a loja. Enter começa logo.', 4); }
+    else if (e.k === 'phase') { if (e.phase === 'live') this.say('Valendo!', '', 1.2); else if (e.phase === 'freeze') this.say(G.s.mode.rounds ? `Rodada ${e.round}` : 'Prepare-se', G.s.mode.ladder ? '' : 'B abre a loja.', 3); }
     else if (e.k === 'half') this.say('Troca de lado', G.snap.m.free ? '' : 'O dinheiro volta para $800', 4);
     else if (e.k === 'round') { const won = e.winner === G.me.team, why = { elim: 'Eliminação', time: 'Tempo esgotado', boom: 'A bomba explodiu', defuse: 'Bomba desarmada', draw: 'Empate em vida', left: '', target: '' }[e.reason]; this.say(e.winner < 0 ? 'Rodada empatada' : won ? 'Rodada vencida' : 'Rodada perdida', `${why}. ${this.report(e.report)}${G.snap.m.free ? '' : ` +$${e.money}`}`, 5); }
     else if (e.k === 'planted') this.say(`Bomba plantada no ${e.site}`, '', 3); else if (e.k === 'level' && e.p === me) this.say(WEAPONS[GUN_LADDER[Math.min(GUN_LADDER.length - 1, e.level)]].name, `Nível ${Math.min(GUN_LADDER.length, e.level + 1)} de ${GUN_LADDER.length}`, 1.6);
     else if (e.k === 'shot' && e.p !== me && !e.quiet) { this.spot = e.o; this.spotT = 1.5; }
   }
+  /** Foto da faca escolhida, ou da padrão enquanto as outras não carregam. */
+  private pic(knife: string): string { return this.game.icons[`knife:${knife}`] ?? this.game.icons.knife; }
   private report(r: Report[]): string { const me = this.game.me.id, a = r.find((x) => x.a === me), b = r.find((x) => x.v === me); return `Dano causado: ${a?.dmg ?? 0}. Dano sofrido: ${b?.dmg ?? 0}.`; }
 
   update(dt: number): void {
@@ -61,7 +64,7 @@ export class Hud {
     this.el.money.hidden = m.free || !G.s.mode.rounds; this.set('money', `$${p.money}`);
     this.set('vit', `<span><span class="big ${p.hp < 30 ? 'low' : ''}">${p.hp}</span> <small>vida</small></span><span><span class="big">${p.armor}</span> <small>colete${p.helmet ? ' + capacete' : ''}</small></span>`);
     this.set('ammo', `<small>${esc(w.name)}${p.reloadEnd ? ', recarregando' : gun?.alt ? (w.alt === 'burst' ? ', rajada' : ', sem silenciador') : ''}</small><br>${gun ? `<span class="big">${gun.mag}</span> <span class="res">/ ${G.s.mode.rounds ? gun.res : '∞'}</span>` : w.cls === 'nade' && p.nade ? `<span class="big">${p.nades[p.nade]}</span>` : p.slot === 5 ? '<span class="big">1</span>' : '<span class="big">–</span>'}`);
-    const id = activeId(p), it = (k: string, i: string, on: boolean, n = 1) => `<div class="plate ${on ? 'on' : ''}">${n > 1 ? n + '×' : ''}<img src="${G.icons[i]}" alt="${esc(WEAPONS[i]?.name ?? 'Bomba')}"> ${k}</div>`;
+    const id = activeId(p), it = (k: string, i: string, on: boolean, n = 1) => `<div class="plate ${on ? 'on' : ''}">${n > 1 ? n + '×' : ''}<img src="${i === 'knife' ? this.pic(p.knife) : G.icons[i]}" alt="${esc(WEAPONS[i]?.name ?? 'Bomba')}"> ${k}</div>`;
     this.set('inv', (p.guns[0] ? it('1', p.guns[0].id, p.slot === 1) : '') + (p.guns[1] ? it('2', p.guns[1].id, p.slot === 2) : '') + it('3', 'knife', p.slot === 3) + (p.zeus ? it('3', 'zeus', p.slot === 5) : '') + NADES.filter((n) => p.nades[n]).map((n) => it('4', n, id === n, p.nades[n])).join('') + (p.bomb ? it('E', 'c4', false) : ''));
     let hint = ''; const act = m.act;
     if (act) hint = `${act.type === 'plant' ? 'Plantando' : 'Desarmando'}${act.pid === p.id ? '' : ': adversário'}<div class="bar"><i style="width:${Math.round(((m.time - act.start) / (act.end - act.start)) * 100)}%"></i></div>`;

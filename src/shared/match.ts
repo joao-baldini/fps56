@@ -1,5 +1,6 @@
 import { DT, TICK_RATE, MAX_MONEY, Btn, HULL, STAND_H, CROUCH_H, RUN_SPEED, U } from './constants.ts';
 import { type Vec3, v3, clone, dist, dist2d, dirFrom, dot, lerpV, lerpAngle, lerp, mad, normalize, rng, scale, sub, len, len2d, clamp } from './math.ts';
+import { KNIFE_IDS, knifeId } from './knives.ts';
 import { GEAR, GUN_LADDER, NADES, NADE_MAX, NADE_TOTAL, WEAPONS, noNades, type NadeId, type WeaponDef } from './weapons.ts';
 import { armorSplit, bulletDamage, traceBullet, joints, type Part, type Pose } from './combat.ts';
 import { World } from './world.ts';
@@ -113,7 +114,7 @@ export class Match {
 
   addPlayer(name: string, team: number, brain?: Brain): Client {
     const id = this.nextId++;
-    const p = newPlayer(id, name, team, !!brain);
+    const p = newPlayer(id, name, team, !!brain); if (brain) p.knife = KNIFE_IDS[Math.floor(this.rand() * KNIFE_IDS.length)];
     const c: Client = {
       p, queue: [], last: { seq: 0, b: 0, yaw: 0, pitch: 0, sel: '', rt: 0 }, credit: 0, hist: [], bought: [], respawnAt: 0, protUntil: 0, blindUntil: 0,
       pref: { guns: ['ak47', 'deagle'], nades: [], zeus: false }, ping: 0, stride: 0, brain, outbox: [],
@@ -328,6 +329,7 @@ export class Match {
     if (!c) return;
     if (v.a === 'buy') this.buy(c, String(v.item));
     else if (v.a === 'sell') this.sell(c, String(v.item));
+    else if (v.a === 'knife') c.p.knife = knifeId(v.item);
     else if (v.a === 'drop') {
       const g = activeGun(c.p);
       if (g && c.p.alive && c.p.slot === 1 && !this.mode.ladder) { this.dropGun(c.p, g); c.p.guns[0] = null; c.p.slot = bestSlot(c.p); equip(c.p); }
@@ -804,7 +806,7 @@ export class Match {
       const p = c.p;
       players.push({
         id: p.id, name: p.name, team: p.team, bot: p.bot, alive: p.alive, pos: p.pos, vel: p.vel, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch,
-        ground: p.onGround, w: activeId(p), alt: !!activeGun(p)?.alt, shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
+        ground: p.onGround, w: activeId(p), knife: p.knife, alt: !!activeGun(p)?.alt, shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
         bomb: p.bomb, helmet: p.helmet, armor: p.armor > 0, kills: p.kills, deaths: p.deaths, level: p.level, prot: this.time < c.protUntil, ping: c.ping,
       });
     }

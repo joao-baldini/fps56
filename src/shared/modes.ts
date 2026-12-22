@@ -21,12 +21,12 @@ export const MODES: Record<ModeId, ModeDef> = {
   duelo: {
     id: 'duelo', name: 'Duelo', blurb: 'Rodadas de uma vida, com tudo grátis. Quem sobreviver pontua.',
     rules: ['Primeiro a vencer 7 rodadas', 'Todas as armas liberadas, colete e capacete', 'Troca de lado na metade'],
-    rounds: true, bomb: false, dm: false, ladder: false, target: 7, freeze: 8, roundTime: 75, respawn: 0,
+    rounds: true, bomb: false, dm: false, ladder: false, target: 7, freeze: 3, roundTime: 75, respawn: 0,
   },
   bomba: {
     id: 'bomba', name: 'Bomba', blurb: 'Um planta, o outro defende dois pontos. Blefe e rotação.',
     rules: ['Primeiro a vencer 7 rodadas', 'Segure E para plantar ou desarmar', 'A bomba explode em 40 segundos'],
-    rounds: true, bomb: true, dm: false, ladder: false, target: 7, freeze: 12, roundTime: 90, respawn: 0,
+    rounds: true, bomb: true, dm: false, ladder: false, target: 7, freeze: 3, roundTime: 90, respawn: 0,
   },
   mata: {
     id: 'mata', name: 'Mata-mata', blurb: 'Renasce na hora e qualquer arma é de graça. Bom para aquecer.',

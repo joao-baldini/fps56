@@ -96,11 +96,25 @@ test('granadas: força do arremesso, impulso da corrida e quique', () => {
   assert.ok(n.rest && n.pos.y < 0.1, `não parou em ${t} ticks`);
 });
 
-test('recuo: a rajada da AK segue a tabela do spray.training com o ajuste de 80% / 85%', () => {
-  const w = arena(), p = dude('ak47'), last = SPRAY.ak47!.spray[29]; run(p, w, 70, 0);
-  let n = 0, up = 0; run(p, w, 200, Btn.FIRE, () => 0, { onShot: () => { n++; if (n === 29) up = p.py; } });
-  assert.equal(n, 30); assert.ok(Math.abs(up - last[1] * SPRAY_DEG * RECOIL_Y) < 0.05, `subiu ${up}`);
-  assert.ok(Math.abs(WEAPONS.ak47.pattern[14][0] - 164 * SPRAY_DEG * RECOIL_X) < 1e-9);
+test('recuo: a M4A1-S segue a tabela do spray.training com o ajuste de 80% / 85%', () => {
+  const w = arena(), p = dude('m4a1s'), t = SPRAY.m4a1s!.spray; run(p, w, 70, 0);
+  let n = 0, up = 0, side = 0; run(p, w, 200, Btn.FIRE, () => 0, { onShot: () => { n++; if (n === 19) { up = p.py; side = p.px; } } });
+  assert.equal(n, 20); assert.ok(Math.abs(up - t[19][1] * SPRAY_DEG * RECOIL_Y) < 0.05, `subiu ${up}`); assert.ok(Math.abs(side - t[19][0] * SPRAY_DEG * RECOIL_X) < 0.05, `foi ${side} para o lado`);
+});
+
+test('recuo dos fuzis: a M4A1-S é a mais leve e os outros ficam até 35% acima, em ordem', () => {
+  const top = (id: string) => Math.max(...WEAPONS[id].pattern.map((q) => q[1])), wide = (id: string) => { const x = WEAPONS[id].pattern.map((q) => q[0]); return Math.max(...x) - Math.min(...x); };
+  const ids = ['m4a1s', 'famas', 'galil', 'm4a4', 'aug', 'sg553', 'ak47'];
+  for (let i = 1; i < ids.length; i++) { assert.ok(top(ids[i]) > top(ids[i - 1]), `${ids[i]} sobe ${top(ids[i])}`); assert.ok(wide(ids[i]) > wide(ids[i - 1])); }
+  assert.ok(top('ak47') < top('m4a1s') * 1.36); assert.equal(WEAPONS.ak47.pattern.length, 30);
+});
+
+test('AWP e SSG: a mira fica no mesmo lugar depois do tiro', () => {
+  for (const id of ['awp', 'ssg08']) {
+    const w = arena(), p = dude(id); run(p, w, 90, 0); let n = 0;
+    run(p, w, 300, (i) => (i === 0 ? Btn.ALT : i > 30 && i % 4 ? Btn.FIRE : 0), () => 0, { onShot: () => { n++; } });
+    assert.ok(n >= 2); assert.equal(p.px, 0); assert.equal(p.py, 0);
+  }
 });
 
 test('rajada, revólver e Zeus', () => {

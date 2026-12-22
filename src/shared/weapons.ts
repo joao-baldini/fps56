@@ -59,7 +59,7 @@ export interface WeaponDef {
   alt?: 'burst' | 'silencer' | 'fan';
   /** Velocidade que sobra em quem é atingido (1 = não freia). */
   tag: number;
-  /** Pontos acumulados do recuo, em graus [direita, cima]. */
+  /** Pontos acumulados do recuo, em graus [direita, cima]. As de ferrolho não têm: a mira fica onde estava. */
   pattern: [number, number][];
 }
 
@@ -168,9 +168,9 @@ const list: WeaponDef[] = [
 
   // --------------------------------------------------------------- snipers
   gun({ id: 'ssg08', name: 'SSG 08', cls: 'sniper', price: 1700, blurb: 'Leve. Acerta no alto do pulo.', dmg: 88, armorPen: 0.85, rangeMod: 0.98, cycle: 1.25, mag: 10, reserve: 90, reload: 3.7, speed: 230, zoomSpeed: 230,
-    spread: 0.28, crouch: 1.7, stand: 2.3, move: 113, fire: 22, jump: 90, apex: 1, noscope: 26, zoom: [2.75, 7.6], scope: 'full', bolt: true, tag: 0.5, pattern: [[0, 0], [0.3, 3], [-0.2, 5.8], [0.2, 7.8]] }),
+    spread: 0.28, crouch: 1.7, stand: 2.3, move: 113, fire: 22, jump: 90, apex: 1, noscope: 26, zoom: [2.75, 7.6], scope: 'full', bolt: true, tag: 0.5 }),
   gun({ id: 'awp', name: 'AWP', cls: 'sniper', price: 4750, reward: 100, blurb: 'Do quadril para cima, acabou.', dmg: 115, armorPen: 0.975, rangeMod: 0.99, cycle: 1.455, mag: 5, reserve: 30, reload: 3.67, speed: 200, zoomSpeed: 100,
-    spread: 0.2, crouch: 1.7, stand: 2.0, move: 176.5, fire: 54, noscope: 60, zoom: [2.75, 11.4], scope: 'full', bolt: true, draw: 1.25, pattern: [[0, 0], [0.4, 5], [-0.3, 9], [0.3, 11]] }),
+    spread: 0.2, crouch: 1.7, stand: 2.0, move: 176.5, fire: 54, noscope: 60, zoom: [2.75, 11.4], scope: 'full', bolt: true, draw: 1.25 }),
   gun({ id: 'g3sg1', name: 'G3SG1', cls: 'sniper', price: 5000, blurb: 'Sniper automática, 20 tiros.', dmg: 80, armorPen: 0.825, rangeMod: 0.98, cycle: 0.25, mag: 20, reserve: 90, reload: 4.67, speed: 215, zoomSpeed: 120,
     spread: 0.3, crouch: 2.8, stand: 3.8, move: 145, fire: 13, noscope: 32, auto: true, zoom: [2.75, 7.6], scope: 'full', pattern: pat(20, 9, 9, 1, 8, 0.3) }),
   gun({ id: 'scar20', name: 'SCAR-20', cls: 'sniper', price: 5000, blurb: 'Sniper automática, 20 tiros.', dmg: 80, armorPen: 0.825, rangeMod: 0.98, cycle: 0.25, mag: 20, reserve: 90, reload: 3.07, speed: 215, zoomSpeed: 120,
@@ -187,6 +187,22 @@ list.push(
   nade('inc', 'Incendiária', 600, 'Queima o chão por 5,5 segundos.'),
   nade('decoy', 'Chamariz', 50, 'Imita os tiros da sua arma.'),
 );
+
+/**
+ * Força do recuo dos fuzis em relação à M4A1-S, que é a referência e a mais leve.
+ * A ordem é a do CS:GO; a distância entre eles é menor que a do jogo.
+ */
+export const RIFLE_KICK: Record<string, number> = { famas: 1.06, galil: 1.1, m4a4: 1.15, aug: 1.2, sg553: 1.28, ak47: 1.35 };
+{
+  const top = (p: P): number => Math.max(...p.map((q) => q[1])), wide = (p: P): number => Math.max(...p.map((q) => q[0])) - Math.min(...p.map((q) => q[0]));
+  const ref = list.find((w) => w.id === 'm4a1s')!.pattern, H = top(ref), L = wide(ref);
+  for (const w of list) {
+    const k = RIFLE_KICK[w.id]; if (!k) continue;
+    // o desenho para os lados continua o de cada arma; a subida é meio a meio com a da M4A1-S
+    const h = top(w.pattern), l = wide(w.pattern);
+    w.pattern = w.pattern.map(([x, y], i) => [(x / l) * L * k, ((y / h + ref[Math.min(i, ref.length - 1)][1] / H) / 2) * H * k]);
+  }
+}
 
 export const WEAPONS: Record<string, WeaponDef> = Object.fromEntries(list.map((w) => [w.id, w]));
 export const WEAPON_LIST = list;

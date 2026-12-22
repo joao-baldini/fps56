@@ -52,6 +52,8 @@ export interface PlayerState {
   zoom: number;
   zoomT: number;
   rezoom: number;
+  /** Aparência da faca (`knives.ts`). */
+  knife: string;
   recoil: number;
   lastShot: number;
   fireInac: number;
@@ -106,7 +108,7 @@ export function newPlayer(id: number, name: string, team: number, bot = false): 
     kills: 0, deaths: 0, damage: 0, hsKills: 0, level: 0, t: 1, pos: v3(), vel: v3(), yaw: 0, pitch: 0, crouch: 0, onGround: true,
     mv: newMove(), prevB: 0, slow: 0, walking: false, zeus: false, guns: [null, null], nades: noNades(), slot: 3, lastSlot: 2, nade: '',
     drawEnd: 0, nextFire: 0, reloadEnd: 0, zoom: 0, zoomT: 0, rezoom: 0, recoil: 0, lastShot: 0, fireInac: 0, px: 0, py: 0, shots: 0,
-    burst: 0, burstAt: 0, cock: 0, pin: 0, nadeStr: 1, throwAt: 0, using: false,
+    knife: 'padrao', burst: 0, burstAt: 0, cock: 0, pin: 0, nadeStr: 1, throwAt: 0, using: false,
   };
 }
 

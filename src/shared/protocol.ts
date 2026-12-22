@@ -10,7 +10,7 @@ export type EndReason = 'elim' | 'time' | 'boom' | 'defuse' | 'draw' | 'left' | 
 export interface PublicPlayer {
   id: number; name: string; team: number; bot: boolean; alive: boolean;
   pos: Vec3; vel: Vec3; yaw: number; pitch: number; crouch: number; ground: boolean;
-  w: string; /** Silenciador fora ou rajada ligada. */ alt: boolean; shots: number; reloading: boolean; zoom: number; pin: number; using: boolean; bomb: boolean; helmet: boolean; armor: boolean;
+  w: string; /** Aparência da faca. */ knife: string; /** Silenciador fora ou rajada ligada. */ alt: boolean; shots: number; reloading: boolean; zoom: number; pin: number; using: boolean; bomb: boolean; helmet: boolean; armor: boolean;
   kills: number; deaths: number; level: number; prot: boolean; ping: number;
 }
 
@@ -81,6 +81,7 @@ export type ClientAction =
   | { a: 'buy'; item: string }
   | { a: 'sell'; item: string }
   | { a: 'drop' }
+  | { a: 'knife'; item: string }
   | { a: 'ready' }
   | { a: 'rematch' }
   | { a: 'chat'; text: string };
