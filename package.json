@@ -16,7 +16,9 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
+    "mistreevous": "4.3.1",
     "peerjs": "^1.5.5",
+    "recast-navigation": "0.44.0",
     "three": "^0.188.0"
   },
   "devDependencies": {

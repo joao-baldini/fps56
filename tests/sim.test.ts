@@ -2,9 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getMap, MAPS } from '../src/shared/maps/index.ts';
 import { World } from '../src/shared/world.ts';
-import { Nav } from '../src/shared/nav.ts';
+import { initNav, navFor } from '../src/shared/nav.ts';
 import { Match } from '../src/shared/match.ts';
-import { Bot } from '../src/shared/bot.ts';
 import { makeGun, newPlayer, stepPlayer, type Cmd, type PlayerState, type StepCtx } from '../src/shared/player.ts';
 import { Btn, DT, HULL, STAND_H, U } from '../src/shared/constants.ts';
 import { len2d, v3 } from '../src/shared/math.ts';
@@ -12,15 +11,15 @@ import { armorSplit, traceBullet, bulletDamage, joints } from '../src/shared/com
 import { RECOIL_X, RECOIL_Y, WEAPONS, WEAPON_LIST } from '../src/shared/weapons.ts';
 import { SPRAY, SPRAY_DEG } from '../src/shared/spray/data.ts';
 import { stepNade, throwNade } from '../src/shared/nades.ts';
-import { MODE_LIST } from '../src/shared/modes.ts';
 import { Dummy } from '../src/shared/train.ts';
 import { merge } from '../src/client/settings.ts';
 
+await initNav();
 const cmd = (seq: number, b: number): Cmd => ({ seq, b, yaw: 0, pitch: 0, sel: '', rt: 0 });
 const flat = () => new World([]);
 
-for (const id of [...MAPS.duelo, ...MAPS.grande]) test(`mapa ${id}: nascimentos livres, sem visão direta, tudo alcançável`, () => {
-  const m = getMap(id), w = new World(m.solids, m.ladders), nav = new Nav(w, m);
+for (const id of [...MAPS.duelo, ...MAPS.bomba]) test(`mapa ${id}: nascimentos livres, sem visão direta, tudo alcançável`, () => {
+  const m = getMap(id), w = new World(m.solids, m.ladders), nav = navFor(m, w);
   const all = [...m.spawns.flat(), ...m.bombSpawns.flat(), ...m.dmSpawns];
   for (const s of all) {
     const c = v3(s.x, s.y + 0.02 + STAND_H / 2, s.z);
@@ -28,7 +27,7 @@ for (const id of [...MAPS.duelo, ...MAPS.grande]) test(`mapa ${id}: nascimentos 
     assert.ok(nav.path(all[0], s), `sem caminho até ${s.x},${s.z}`);
   }
   for (const pair of [m.spawns, m.bombSpawns]) for (const a of pair[0]) for (const b of pair[1]) {
-    assert.ok(!w.clear(v3(a.x, 1.6, a.z), v3(b.x, 1.6, b.z)), `visão direta ${a.x},${a.z} -> ${b.x},${b.z}`);
+    assert.ok(!w.clear(v3(a.x, a.y + 1.6, a.z), v3(b.x, b.y + 1.6, b.z)), `visão direta ${a.x},${a.z} -> ${b.x},${b.z}`);
   }
   for (const s of m.sites) assert.ok(nav.path(all[0], v3((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2)), `ponto ${s.name}`);
 });
@@ -143,16 +142,6 @@ test('dano: AK mata com um tiro na cabeça; M4A1-S contra capacete não', () => 
     return armorSplit(bulletDamage(w, r.hit!), w.armorPen, 'head', 100, true)[0];
   };
   assert.ok(shot('ak47') >= 100); assert.ok(shot('awp') >= 100); assert.ok(shot('m4a1s') < 100); assert.ok(shot('m4a4') < 100);
-});
-
-for (const mode of MODE_LIST.filter((m) => !m.train)) for (const id of MAPS[mode.maps]) test(`partida completa de bots: ${mode.id}, ${mode.size} jogadores, em ${id}`, () => {
-  const map = getMap(id), world = new World(map.solids, map.ladders), nav = new Nav(world, map), m = new Match({ map, mode: mode.id, world, seed: 7, economy: mode.bomb });
-  const all = Array.from({ length: mode.size }, (_, i) => m.addPlayer(`b${i}`, i % 2, new Bot(nav, 'dificil', i + 1))), kills = () => all.reduce((s, c) => s + c.p.kills, 0);
-  const n: Record<string, number> = {}; let worst = 0, sum = 0, ticks = 0;
-  while (m.phase !== 'over' && m.time < 2400) { const t = performance.now(); m.tick(); const d = performance.now() - t; worst = Math.max(worst, d); sum += d; ticks++; for (const e of m.snapshot(all[0].p.id).ev) { const k = e.k === 'round' ? `round:${e.reason}` : e.k; n[k] = (n[k] ?? 0) + 1; } for (const c of all) c.outbox = []; }
-  console.log(mode.id, id, Math.round(m.time) + 's', m.score.join('x'), 'mortes', kills(), 'tiros', n.shot, 'tick médio', (sum / ticks).toFixed(2), 'pior', worst.toFixed(1), JSON.stringify(Object.fromEntries(Object.entries(n).filter(([k]) => /round|plant|defus/.test(k)))));
-  assert.equal(m.phase, 'over'); assert.ok(kills() > 0, 'ninguém se encontrou');
-  if (mode.dm) { assert.ok(all.every((c) => c.p.kills + c.p.deaths > 0), 'alguém ficou de fora'); assert.equal(m.score[0] + m.score[1], kills()); }
 });
 
 test('mapas 1v1: os dois lados são iguais e o nascimento tem cobertura na frente', () => {

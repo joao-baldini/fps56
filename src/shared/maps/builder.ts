@@ -22,13 +22,15 @@ export interface Theme {
 export interface Spawn { x: number; y: number; z: number; yaw: number }
 export interface Site { name: 'A' | 'B'; x0: number; z0: number; x1: number; z1: number; y: number }
 
+export interface Place { name: string; x0: number; z0: number; x1: number; z1: number }
+
 export interface GameMap {
   id: string;
   name: string;
   place: string;
   blurb: string;
-  /** Duelo 1v1, mapa grande (mata-mata e bomba) ou sala de treino. */
-  kind: 'duelo' | 'grande' | 'treino';
+  /** Duelo, mapa grande (mata-mata e bomba), só bomba ou sala de treino. */
+  kind: 'duelo' | 'grande' | 'bomba' | 'treino';
   theme: Theme;
   solids: Solid[];
   ladders: Ladder[];
@@ -39,6 +41,8 @@ export interface GameMap {
   bombSpawns: [Spawn[], Spawn[]];
   dmSpawns: Spawn[];
   sites: Site[];
+  /** Nome dos lugares, do mais específico para o mais amplo: o bot avisa por eles e o radar mostra onde você está. */
+  places?: Place[];
   /** Limites jogáveis (x0, z0, x1, z1), usados pelo radar e pela malha dos bots. */
   bounds: [number, number, number, number];
 }
@@ -169,7 +173,7 @@ export class MapBuilder {
    * Converte uma planta em ASCII (células de `cell` m, centrada na origem) em blocos.
    * Letras iguais e vizinhas viram um único bloco; '.' é chão livre.
    */
-  plan(rows: string[], cell: number, legend: Record<string, { h: number; mat: MatId; tint?: number; cap?: MatId; capTint?: number }>): void {
+  plan(rows: string[], cell: number, legend: Record<string, { h: number; mat: MatId; tint?: number; cap?: MatId; capTint?: number; /** Telhado de quatro águas em vez de laje. */ hip?: boolean }>): void {
     const H = rows.length, W = rows[0].length, used = rows.map(() => new Array<boolean>(W).fill(false));
     const ox = (-W * cell) / 2, oz = (-H * cell) / 2;
     for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
@@ -184,7 +188,8 @@ export class MapBuilder {
       for (let i = 0; i < h; i++) for (let k = 0; k < w; k++) used[r + i][c + k] = true;
       const x0 = ox + c * cell, z0 = oz + r * cell, x1 = x0 + w * cell, z1 = z0 + h * cell;
       this.box(x0, -0.5, z0, x1, L.h, z1, { mat: L.mat, tint: L.tint });
-      if (L.cap) {
+      if (L.cap && L.hip) this.box(x0 - 0.3, L.h, z0 - 0.3, x1 + 0.3, L.h + 1.3, z1 + 0.3, { mat: L.cap, tint: L.capTint, taper: Math.min(2.2, Math.min(x1 - x0, z1 - z0) * 0.45), clip: false, shot: false });
+      else if (L.cap) {
         const e = 0.12;
         this.box(x0 - e, L.h, z0 - e, x1 + e, L.h + 0.28, z1 + e, { mat: L.cap, tint: L.capTint, clip: false, shot: false });
       }

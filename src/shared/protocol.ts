@@ -41,6 +41,8 @@ export interface MatchInfo {
   lossStreak: [number, number];
   /** Compra grátis. */
   free: boolean;
+  /** Vagas de cada equipe. */
+  slots: [number, number];
 }
 
 export interface NadeInfo { id: number; kind: NadeId; pos: Vec3; vel: Vec3 }
@@ -71,6 +73,10 @@ export type GameEvent =
   | { k: 'pickup'; p: number }
   | { k: 'level'; p: number; level: number; up: boolean }
   | { k: 'chat'; p: number; text: string }
+  /** Aviso de rádio de um bot, só para a própria equipe. */
+  | { k: 'radio'; p: number; text: string }
+  | { k: 'team'; p: number; team: number }
+  | { k: 'restart' }
   | { k: 'left'; name: string };
 
 /** Resumo de troca de dano da rodada. */
@@ -98,4 +104,8 @@ export type ClientAction =
   | { a: 'knife'; item: string }
   | { a: 'ready' }
   | { a: 'rematch' }
+  | { a: 'team' }
+  /** Só o anfitrião. */
+  | { a: 'restart' }
+  | { a: 'bot'; team: number; n: 1 | -1 }
   | { a: 'chat'; text: string };

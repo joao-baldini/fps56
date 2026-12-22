@@ -1,423 +1,324 @@
+import { BehaviourTree, State } from 'mistreevous';
 import { Btn, DT, U } from './constants.ts';
-import { type Vec3, v3, angDiff, anglesTo, clamp, clone, dirFrom, dist, dist2d, dot, len2d, mad, normalize, rng, scale, sub, DEG } from './math.ts';
+import { type Vec3, v3, angDiff, anglesTo, clamp, clone, dirFrom, dist, dist2d, dot, len2d, mad, normalize, rng, sub, DEG } from './math.ts';
 import { joints } from './combat.ts';
-import { activeGun, activeWeapon, eyePos, inaccuracy, type Cmd } from './player.ts';
-import type { NadeId } from './weapons.ts';
+import { activeGun, activeWeapon, eyePos, inaccuracy, type Cmd, type PlayerState } from './player.ts';
+import type { NadeId, WeaponDef } from './weapons.ts';
 import { stepNade, throwNade } from './nades.ts';
 import type { Brain, Client, Match } from './match.ts';
 import type { Nav } from './nav.ts';
+import { Tactics, Squad, type Order, type OrderKind } from './squad.ts';
+import { SKILLS, type Difficulty, type Skill } from './skills.ts';
 
-export type Difficulty = 'facil' | 'medio' | 'dificil' | 'pro';
-
-interface Skill {
-  name: string;
-  /** Tempo até reagir a um alvo novo (s). */
-  react: number;
-  /** Erro médio de mira (graus) e velocidade de correção. */
-  err: number; gain: number; turn: number;
-  head: number;
-  recoil: number;
-  hear: number;
-  nade: number;
-  stop: number;
+/**
+ * Árvore de comportamento (MDSL do Mistreevous), avaliada a cada tick: a primeira linha possível vence.
+ * Reflexo vem antes de combate, combate antes de sobrevivência, e só então a tarefa dada pela equipe.
+ */
+const TREE = `root {
+  selector {
+    sequence { condition [Cego] action [RecuarCego] }
+    sequence { condition [DesarmeNoFim] action [UsarBomba] }
+    sequence { condition [Alvo] action [Combater] }
+    action [Arremessar] while(TemArremesso)
+    sequence { condition [PerdeuAgora] action [SegurarAngulo] }
+    sequence { condition [Vulneravel] action [Recuar] }
+    branch [Objetivo]
+    action [Patrulhar]
+  }
 }
+root [Objetivo] {
+  selector {
+    sequence { condition [Tarefa, "plantar"] action [Plantar] }
+    sequence { condition [Tarefa, "desarmar"] action [Desarmar] }
+    sequence { condition [Tarefa, "segurar"] action [Ocupar] }
+    sequence { condition [Tarefa, "juntar"] action [Ocupar] }
+    sequence { condition [Tarefa, "cacar"] action [Cacar] }
+    sequence { condition [Tarefa, "qualquer"] action [Avancar] }
+  }
+}`;
+const OK = State.SUCCEEDED;
 
-export const SKILLS: Record<Difficulty, Skill> = {
-  facil: { name: 'Fácil', react: 0.55, err: 2.6, gain: 5, turn: 200, head: 0.12, recoil: 0.25, hear: 0.6, nade: 0.1, stop: 0.35 },
-  medio: { name: 'Médio', react: 0.36, err: 1.5, gain: 8, turn: 320, head: 0.35, recoil: 0.55, hear: 0.85, nade: 0.35, stop: 0.75 },
-  dificil: { name: 'Difícil', react: 0.25, err: 0.85, gain: 12, turn: 480, head: 0.6, recoil: 0.8, hear: 1, nade: 0.55, stop: 0.95 },
-  pro: { name: 'Profissional', react: 0.175, err: 0.45, gain: 17, turn: 700, head: 0.82, recoil: 0.94, hear: 1.1, nade: 0.7, stop: 1 },
-};
+interface Seen { foe: Client; point: Vec3 }
+const head = (q: Vec3, h = 1.5): Vec3 => v3(q.x, q.y + h, q.z);
 
-const NAMES = ['Zeca', 'Tonho', 'Bia', 'Caju', 'Nina', 'Dudu', 'Preta', 'Juca', 'Lia', 'Baiano', 'Rafa', 'Mandi'];
-/** Nome que ninguém na partida usa. */
-export function botName(used: string[] = []): string { const l = NAMES.filter((n) => !used.includes(n)); return l[Math.floor(Math.random() * l.length)] ?? `Bot ${used.length}`; }
-
+/** Analisa o mapa antes da partida, para a primeira rodada não engasgar. */
+export const warm = (nav: Nav, m: Match): void => { Tactics.of(nav, m); };
 export class Bot implements Brain {
-  private nav: Nav;
-  private sk: Skill;
-  private r: () => number;
-  private seq = 0;
-  private yaw = 0;
-  private pitch = 0;
-  private prevB = 0;
-
-  private seen = 0;
-  private lost = 9;
-  private known: Vec3 | null = null;
-  private knownAt = -99;
-  private track: Vec3[] = [];
-  private aimHead = true;
+  private nav: Nav; private sk: Skill; private r: () => number; private tree: BehaviourTree; private squad!: Squad;
+  // contexto do tick corrente, lido e escrito pelas ações da árvore
+  private m!: Match; private c!: Client; private p!: PlayerState; private t = 0; private eye = v3(); private w!: WeaponDef; private see: Seen | null = null; private b = 0; private want: { yaw: number; pitch: number } | null = null; private speed = 1; private sel = '';
+  private seq = 0; private yaw = 0; private pitch = 0; private prevB = 0;
+  // percepção
+  private seen = 0; private lost = 9; private known: Vec3 | null = null; private knownAt = -99; private track: Vec3[] = []; private foeId = -1; private aimHead = true; private hurtFrom: Vec3 | null = null; private hurtAt = -99; private wary = 0;
   private ex = 0; private ey = 0; private tx = 0; private ty = 0; private errAt = 0;
-
-  private path: Vec3[] = [];
-  private pi = 0;
-  private goal: Vec3 | null = null;
-  private repathAt = 0;
-  private holdUntil = 0;
-  private holdLook: Vec3 | null = null;
-  private strafe = 1;
-  private strafeAt = 0;
-  private burst = 0;
-  private pauseUntil = 0;
-  private crouchFight = false;
-  private stuckPos = v3();
-  private stuckAt = 0;
-  private jumpAt = 0;
-  private site = 0;
-  private buyAt = 0;
-  private bought = true;
-  private throwing: { yaw: number; pitch: number; kind: NadeId; until: number } | null = null;
-  private nadeCheck = 0;
-  private slow = false;
-  private hurtFrom: Vec3 | null = null;
+  // deslocamento
+  private path: Vec3[] = []; private pi = 0; private goal: Vec3 | null = null; private key = ''; private repathAt = 0; private stuckPos = v3(); private stuckAt = 0; private jumpAt = -9; private dodge = 0; private dodgeAt = -9;
+  private holdUntil = 0; private lookAt: Vec3 | null = null; private lookNext = 0; private lookK = 0; private checked = new Map<number, number>();
+  // combate
+  private strafe = 1; private strafeAt = 0; private burst = 0; private pauseUntil = 0; private crouchFight = false; private backAt = 0; private backTo: Vec3 | null = null;
+  private buyAt = 0; private bought = true; private throwing: { yaw: number; pitch: number; kind: NadeId; until: number } | null = null; private calc: { kind: NadeId; to: Vec3; tag: string; hold: boolean; from: Vec3; deg: number; best: number; d: number } | null = null; private ready: { yaw: number; pitch: number; kind: NadeId; from: Vec3; until: number }[] = []; private nadeAt = 0; private used = new Set<string>();
 
   constructor(nav: Nav, diff: Difficulty, seed = 1) {
     this.nav = nav; this.sk = SKILLS[diff]; this.r = rng(seed * 7717 + 13);
+    this.tree = new BehaviourTree(TREE, this as never, { random: this.r });
   }
 
   onRound(m: Match, c: Client): void {
-    this.yaw = c.p.yaw; this.pitch = 0; this.seen = 0; this.lost = 9; this.known = null; this.path = []; this.goal = null; this.holdUntil = 0;
-    this.throwing = null; this.track = []; this.burst = 0; this.pauseUntil = 0; this.hurtFrom = null;
-    this.site = Math.floor(this.r() * Math.max(1, m.map.sites.length));
-    this.buyAt = m.time + 0.6 + this.r() * 1.5; this.bought = false;
-    this.slow = this.r() < 0.25;
+    this.yaw = c.p.yaw; this.pitch = 0; this.seen = 0; this.lost = 9; this.known = null; this.knownAt = -99; this.path = []; this.goal = null; this.key = ''; this.holdUntil = 0; this.throwing = null; this.track = []; this.burst = 0; this.pauseUntil = 0; this.hurtFrom = null; this.hurtAt = -99; this.backTo = null; this.used.clear(); this.checked.clear(); this.tree.reset();
+    this.buyAt = m.time + 0.6 + this.r() * 1.5; this.bought = false; this.nadeAt = 0; this.calc = null; this.ready = [];
     if (m.free) {
-      const pick = (l: string[]) => l[Math.floor(this.r() * l.length)];
-      c.pref.guns = [pick(['ak47', 'ak47', 'm4a4', 'm4a1s', 'm4a1s', 'galil', 'famas', 'aug', 'sg553', 'mp9', 'p90', 'ssg08', 'awp']), pick(['deagle', 'usp', 'glock', 'p250', 'fiveseven', 'tec9'])];
+      const pick = (l: string[]) => l[Math.floor(this.r() * l.length)], sniper = this.r() < 0.1;
+      c.pref.guns = [sniper ? pick(['awp', 'awp', 'ssg08']) : pick(['ak47', 'ak47', 'ak47', 'm4a4', 'm4a1s', 'm4a1s', 'galil', 'famas', 'aug', 'sg553', 'mp9', 'p90']), pick(['deagle', 'usp', 'glock', 'p250', 'fiveseven', 'tec9'])];
       c.pref.nades = (['flash', 'he', 'smoke', 'molotov'] as NadeId[]).filter(() => this.r() < this.sk.nade + 0.2);
     }
   }
+  onHurt(from: Vec3): void { this.hurtFrom = clone(from); this.hurtAt = this.t; }
 
-  onHurt(from: Vec3): void { this.hurtFrom = clone(from); }
-
+  /** Compra combinada com a equipe: ou todos compram, ou todos guardam. */
   private shop(m: Match, c: Client): void {
-    this.bought = true;
-    if (m.free || m.mode.ladder) return;
-    const p = c.p, buy = (i: string) => m.buy(c, i);
-    const r = this.r();
+    this.bought = true; if (m.free || m.mode.ladder) return;
+    const p = c.p, q = this.squad, atk = m.side(p.team) === 0, buy = (i: string) => m.buy(c, i), kit = () => { if (m.mode.bomb && !atk) buy('kit'); }, nades = (keep: number) => { for (const n of ['smoke', 'flash', atk ? 'molotov' : 'inc', 'he']) if (p.money > keep + 600 && this.r() < this.sk.nade + 0.25) buy(n); };
+    if (q.buy === 'pistola') { if (this.r() < 0.55) buy('vest'); else { if (this.r() < 0.5) buy('p250'); kit(); nades(-600); } return; }
+    if (q.buy === 'eco') { if (this.r() < 0.35 && p.money > 1400) buy(this.r() < 0.5 ? 'p250' : 'deagle'); return; }
     if (!p.guns[0]) {
-      if (p.money >= 6200 && r < 0.3) buy('awp');
-      else if (p.money >= 3900) buy(['ak47', 'ak47', 'm4a1s', 'm4a4'][Math.floor(this.r() * 4)]);
-      else if (p.money >= 3300 && r < 0.6) buy(this.r() < 0.5 ? 'galil' : 'famas');
-      else if (p.money >= 2700 && r < 0.75) buy(['ssg08', 'galil', 'ump45'][Math.floor(this.r() * 3)]);
-      else if (p.money >= 2100 && m.round > 1 && r < 0.6) buy(this.r() < 0.6 ? 'mac10' : 'nova');
-      else if (p.money >= 800 && r < 0.35) buy(this.r() < 0.5 ? 'deagle' : 'p250');
+      if (q.awp === p.id && p.money >= 5750) buy('awp');
+      else if (q.buy === 'cheia' && p.money >= (atk ? 3700 : 4100)) buy(atk ? 'ak47' : this.r() < 0.55 ? 'm4a1s' : 'm4a4');
+      else if (p.money >= 2800) buy(atk ? 'galil' : 'famas'); else if (p.money >= 1900) buy(atk ? 'mac10' : 'mp9'); else if (p.money >= 1100) buy('deagle');
     }
-    if (p.money >= 1000) buy('helmet'); else if (p.money >= 650) buy('vest');
-    if (m.mode.bomb && m.side(p.team) === 1 && p.money >= 900) buy('kit');
-    for (const n of ['flash', 'he', 'smoke', 'molotov']) if (p.money > 1200 && this.r() < this.sk.nade + 0.2) buy(n);
+    if (p.money >= 1000) buy('helmet'); else if (p.money >= 650) buy('vest'); if (p.money >= 400) kit(); nades(0);
   }
 
   // ------------------------------------------------------------- percepção
-
-  private look(m: Match, c: Client): { foe: Client; point: Vec3; headOnly: boolean } | null {
-    if (c.blindUntil > m.time + 0.25) return null;
-    const eye = eyePos(c.p), f = dirFrom(this.yaw, this.pitch);
-    let best: { foe: Client; point: Vec3; headOnly: boolean } | null = null, bd = Infinity;
+  private look(): Seen | null {
+    const { m, c, eye } = this; if (c.blindUntil > m.time + 0.25) return null; const f = dirFrom(this.yaw, this.pitch); let best: Seen | null = null, bd = Infinity;
     for (const o of m.clients.values()) {
       if (o.p.team === c.p.team || !o.p.alive) continue;
-      const j = joints(o.p.crouch), q = o.p.pos;
-      const head = v3(q.x, q.y + j.head, q.z), body = v3(q.x, q.y + j.chest - 0.08, q.z);
-      const d = dist(eye, head);
-      if (dot(normalize(sub(head, eye)), f) < (this.seen > 0 ? 0.2 : 0.45) && d > 2) continue;
-      if (m.smoked(eye, head)) continue;
-      const vh = m.world.clear(eye, head), vb = m.world.clear(eye, body);
-      if (!vh && !vb) continue;
-      if (d < bd) { bd = d; best = { foe: o, point: vh && (this.aimHead || !vb) ? head : body, headOnly: vh && !vb }; }
+      const j = joints(o.p.crouch), q = o.p.pos, hd = v3(q.x, q.y + j.head, q.z), body = v3(q.x, q.y + j.chest - 0.08, q.z), d = dist(eye, hd), a = dot(normalize(sub(hd, eye)), f);
+      if (a < (this.seen > 0 ? 0.2 : 0.45) && d > 2 || m.smoked(eye, hd)) continue;
+      const vh = m.world.clear(eye, hd), vb = m.world.clear(eye, body); if (!vh && !vb) continue;
+      // fica no alvo atual; troca só por alguém bem mais fácil
+      const s = d * (1.6 - a * 0.6) * (o.p.id === this.foeId ? 0.6 : 1); if (s < bd) { bd = s; best = { foe: o, point: vh && (this.aimHead || !vb) ? hd : body }; }
+      this.squad.report(m, c, o, q, true);
     }
     return best;
   }
-
-  private listen(m: Match, c: Client): void {
+  private listen(): void {
+    const { m, c } = this;
     for (const n of m.heard) {
-      const src = m.clients.get(n.pid);
-      if (!src || src.p.team === c.p.team) continue;
-      const d = dist(n.pos, c.p.pos);
-      if (d > n.r * this.sk.hear) continue;
-      const fuzz = n.kind === 'shot' ? d * 0.06 : d * 0.13;
-      this.known = v3(n.pos.x + (this.r() - 0.5) * fuzz, n.pos.y, n.pos.z + (this.r() - 0.5) * fuzz);
-      this.knownAt = m.time;
-      if (this.holdUntil < m.time && this.lost > 1.5 && this.r() < 0.3) this.goal = null;
+      const src = m.clients.get(n.pid); if (!src || src.p.team === c.p.team) continue; const d = dist(n.pos, c.p.pos); if (d > n.r * this.sk.hear) continue;
+      const fuzz = n.kind === 'shot' ? d * 0.06 : d * 0.13, at = v3(n.pos.x + (this.r() - 0.5) * fuzz, n.pos.y, n.pos.z + (this.r() - 0.5) * fuzz); this.squad.report(m, c, src, at, false);
+      if (this.lost > 0.4 && (!this.known || m.time - this.knownAt > 1 || d < dist(this.known, c.p.pos))) { this.known = at; this.knownAt = m.time; }
     }
+    // o aviso dos companheiros chega para quem joga em equipe
+    if (this.r() < 0.05 * this.sk.mind && this.lost > 2 && m.time - this.knownAt > 2) for (const [id, i] of this.squad.intel) if (m.clients.get(id)?.p.alive && m.time - i.t < 2 && dist2d(i.pos, c.p.pos) < 32) { this.known = clone(i.pos); this.knownAt = i.t; break; }
   }
 
-  // ------------------------------------------------------------ deslocamento
-
-  private go(m: Match, c: Client, to: Vec3): void {
-    this.goal = to;
-    const p = this.nav.path(c.p.pos, to, m.fires.length ? (n) => (m.fires.some((f) => dist2d(f.pos, n.pos) < f.r + 0.4) ? 30 : 0) : undefined);
-    this.path = p ?? []; this.pi = 1; this.repathAt = m.time + 4;
-    if (!p) this.goal = null;
+  // ---------------------------------------------------------- deslocamento
+  private go(to: Vec3, key: string, via?: number[]): void {
+    const { m, p, nav } = this, fires = m.fires, cost = fires.length ? (n: { pos: Vec3 }) => (fires.some((f) => dist2d(f.pos, n.pos) < f.r + 1) ? 30 : 0) : undefined; let path: Vec3[] | null = null;
+    if (via?.length && !cost) {
+      // entra na rota pelo ponto mais próximo e sai perto do destino
+      const at = (q: Vec3) => via.reduce((b, i, k) => (dist2d(nav.nodes[i].pos, q) < dist2d(nav.nodes[via[b]].pos, q) ? k : b), 0), a = at(p.pos), z = at(to); if (z > a + 1) path = nav.follow(p.pos, via.slice(a + 1, z), to);
+    }
+    this.path = path ?? nav.path(p.pos, to, cost) ?? []; this.pi = 1; this.goal = to; this.key = key; this.repathAt = m.time + 5; this.stuckAt = m.time; this.stuckPos = clone(p.pos);
+  }
+  /** Segue para a tarefa; recalcula quando ela muda. Devolve true ao chegar. */
+  private travel(o: Order): boolean { if (this.key !== o.key || (this.goal && dist2d(this.goal, o.to) > 1.5)) { this.go(o.to, o.key, o.via); this.holdUntil = 0; }
+    if (this.pi >= this.path.length) return true; const p = this.p.pos, d = dist2d(p, o.to); if (d > 2.4 || Math.abs(p.y - o.to.y) > 1) return false;
+    // lugar já ocupado por um companheiro: fica ao lado
+    for (const c of this.m.clients.values()) if (c !== this.c && c.p.alive && c.p.team === this.p.team && dist2d(c.p.pos, o.to) < (o.kind === 'juntar' ? 2 : 0.9)) { if (o.kind === 'plantar' || o.kind === 'pegar' || o.kind === 'desarmar') return false; this.pi = this.path.length; return true; } return false;
   }
 
   /** Teclas para andar na direção do mundo (x, z). */
   private keys(dx: number, dz: number): number {
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-    const f = -s * dx - c * dz, r = c * dx - s * dz, l = Math.hypot(f, r);
-    if (l < 1e-3) return 0;
-    let b = 0;
-    if (f / l > 0.38) b |= Btn.FWD; else if (f / l < -0.38) b |= Btn.BACK;
-    if (r / l > 0.38) b |= Btn.RIGHT; else if (r / l < -0.38) b |= Btn.LEFT;
-    return b;
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), f = -s * dx - c * dz, r = c * dx - s * dz, l = Math.hypot(f, r); if (l < 1e-3) return 0; let b = 0;
+    if (f / l > 0.38) b |= Btn.FWD; else if (f / l < -0.38) b |= Btn.BACK; if (r / l > 0.38) b |= Btn.RIGHT; else if (r / l < -0.38) b |= Btn.LEFT; return b;
   }
-
   /** Contra-strafe: aperta o oposto da velocidade até parar. */
-  private brake(c: Client): number {
-    return len2d(c.p.vel) > 60 * U ? this.keys(-c.p.vel.x, -c.p.vel.z) : 0;
+  private brake(): number { const v = this.p.vel; return len2d(v) > 60 * U ? this.keys(-v.x, -v.z) : 0; }
+  private follow(): number {
+    const { m, p, t } = this; while (this.pi < this.path.length && dist2d(p.pos, this.path[this.pi]) < (this.pi === this.path.length - 1 ? 0.35 : 0.5)) this.pi++;
+    if (this.pi >= this.path.length) { if (t > this.repathAt && this.goal && dist2d(p.pos, this.goal) > 2.5) this.go(this.goal, this.key); return 0; }
+    const q = this.path[this.pi]; let dx = q.x - p.pos.x, dz = q.z - p.pos.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    // desvia de companheiros: jogadores são sólidos
+    for (const o of m.clients.values()) { if (o === this.c || !o.p.alive) continue; const ox = o.p.pos.x - p.pos.x, oz = o.p.pos.z - p.pos.z, d = Math.hypot(ox, oz); if (d > 1.25 || d < 0.01 || Math.abs(o.p.pos.y - p.pos.y) > 1.5 || (ox * dx + oz * dz) / d < 0.3) continue; const s = dx * oz - dz * ox > 0 || (Math.abs(dx * oz - dz * ox) < 0.05 && this.c.p.id % 2) ? -1 : 1; dx += -dz * s * 0.9; dz += dx * s * 0.9; }
+    if (t < this.dodgeAt) { const a = dx; dx = dx * 0.2 - dz * this.dodge; dz = dz * 0.2 + a * this.dodge; }
+    if (t - this.stuckAt > 0.5) { if (dist2d(p.pos, this.stuckPos) < 0.3) { if (this.jumpAt > t - 1.6) { this.dodge = this.r() < 0.5 ? -1 : 1; this.dodgeAt = t + 0.35; this.go(this.goal!, this.key); } this.jumpAt = t; } this.stuckAt = t; this.stuckPos = clone(p.pos); }
+    if (t - this.jumpAt < 0.05) this.b |= Btn.JUMP; return this.keys(dx, dz);
   }
-
-  private follow(m: Match, c: Client): number {
-    const p = c.p;
-    while (this.pi < this.path.length && dist2d(p.pos, this.path[this.pi]) < (this.pi === this.path.length - 1 ? 0.35 : 0.55)) this.pi++;
-    if (this.pi >= this.path.length) return 0;
-    const t = this.path[this.pi], k = this.keys(t.x - p.pos.x, t.z - p.pos.z);
-    if (m.time - this.stuckAt > 0.6) {
-      if (dist2d(p.pos, this.stuckPos) < 0.25 && k) { this.jumpAt = m.time; this.repathAt = 0; }
-      this.stuckAt = m.time; this.stuckPos = clone(p.pos);
-    }
-    return k;
-  }
-
   /** Ponto mais distante do caminho ainda visível: pré-mira na próxima quina. */
-  private ahead(m: Match, c: Client): Vec3 | null {
-    const eye = eyePos(c.p);
-    let out: Vec3 | null = null;
-    for (let i = this.pi; i < Math.min(this.path.length, this.pi + 6); i++) {
-      const q = v3(this.path[i].x, this.path[i].y + 1.55, this.path[i].z);
-      if (dist2d(q, eye) < 1.2) continue;
-      if (!m.world.clear(eye, q)) { out ??= q; break; }
-      out = q;
-    }
-    return out;
+  private ahead(): Vec3 | null {
+    let out: Vec3 | null = null; for (let i = this.pi; i < Math.min(this.path.length, this.pi + 6); i++) { const q = head(this.path[i], 1.55); if (dist2d(q, this.eye) < 1.2) continue; if (!this.m.world.clear(this.eye, q)) { out ??= q; break; } out = q; } return out;
+  }
+  /** Confere os ângulos perigosos do lugar aonde está chegando, do mais perto ao mais longe, um de cada vez. */
+  private corner(o: Order | undefined): Vec3 | null {
+    const t = this.t; if (t < this.lookNext) return this.lookAt; this.lookNext = t + 0.22 + this.r() * 0.2; this.lookAt = null; if (!o?.check || this.r() > this.sk.mind) return null;
+    const v = this.p.vel, go = Math.atan2(-v.x, -v.z); let bd = 24, best = -1;
+    o.check.forEach((q, i) => { const d = dist2d(q, this.p.pos); if (d > bd || d < 2 || t - (this.checked.get(i) ?? -9) < 3.5 || Math.abs(angDiff(anglesTo(this.eye, q).yaw, go)) > 1.9 || !this.m.world.clear(this.eye, head(q))) return; bd = d; best = i; });
+    if (best >= 0) { this.checked.set(best, t); this.lookAt = head(o.check[best]); } return this.lookAt;
+  }
+  /** Para onde olhar andando: quem acabou de aparecer, o ângulo a conferir ou a próxima quina. */
+  private gaze(o?: Order): void {
+    const k = this.known && this.t - this.knownAt < 3.5 && this.m.world.clear(this.eye, head(this.known)) ? head(this.known) : this.corner(o) ?? this.ahead(); if (k) this.want ??= anglesTo(this.eye, k); this.speed = 0.6;
   }
 
-  // -------------------------------------------------------------- objetivos
-
-  private spotNear(m: Match, at: Vec3, r0: number, r1: number, see: boolean): Vec3 {
-    const n = this.nav.nearest(at);
-    for (let i = 0; i < 40; i++) {
-      const q = this.nav.random(this.r).pos, d = dist2d(q, at);
-      if (d < r0 || d > r1 || Math.abs(q.y - at.y) > 2.5) continue;
-      if (see && !m.world.clear(v3(q.x, q.y + 1.5, q.z), v3(at.x, at.y + 0.6, at.z))) continue;
-      return q;
-    }
-    return n?.pos ?? at;
+  /** Começa a calcular um arremesso; o cálculo é diluído, um ângulo por tick, com o bot parado. */
+  private nade(kinds: NadeId[], at: Vec3, tag: string, hold = false): boolean {
+    if (this.used.has(tag)) return false; const kind = kinds.find((k) => this.p.nades[k] > 0), d = dist2d(at, this.p.pos); if (!kind || d < 7 || d > 36) return false;
+    this.used.add(tag); this.calc = { kind, to: at, tag, hold, from: clone(this.p.pos), deg: -8, best: 0, d: 3.2 }; return true;
+  }
+  private compute(): void {
+    const { m, eye } = this, q = this.calc!; if (dist2d(this.p.pos, q.from) > 0.35) { q.from = clone(this.p.pos); q.deg = -8; q.d = 3.2; }
+    const { yaw } = anglesTo(eye, q.to), n = throwNade(m.world, eye, yaw, q.deg * DEG, v3(), 1); for (let i = 0; i < 48; i++) if (stepNade(m.world, n, [], DT * 2).floor) break;
+    const d = dist(n.pos, q.to); if (d < q.d) { q.d = d; q.best = q.deg; } if ((q.deg += 5) <= 74 && q.d > 0.8) return;
+    this.calc = null; if (q.d >= 3.2) return; const th = { yaw, pitch: q.best * DEG, kind: q.kind, until: this.t + 3 }; if (q.hold) this.ready.push({ ...th, from: q.from }); else this.throwing = th;
+  }
+  /** Granadas da jogada, preparadas enquanto a equipe se junta e soltas na entrada, e as de oportunidade, em quem se sabe onde está. */
+  private utility(o?: Order): void {
+    const { t, sk } = this; if (t < this.nadeAt || this.p.reloadEnd || this.calc) return; const wait = o?.kind === 'juntar';
+    if (!wait && this.ready.length) { const k = this.ready.shift()!; if (this.p.nades[k.kind] > 0 && dist2d(k.from, this.p.pos) < 1.5) { this.throwing = { ...k, until: t + 3 }; return; } }
+    this.nadeAt = t + 0.5; if (o && (o.kind !== 'juntar' || this.pi >= this.path.length)) { const at = [[['smoke'], o.smoke], [['flash'], o.flash], [['molotov', 'inc'], o.fire]] as [NadeId[], Vec3 | undefined][]; for (const [k, q] of at) if (q && this.nade(k, q, `${this.m.round}${k[0]}${wait ? '' : o.key}`, wait)) return; }
+    if (wait || this.r() > sk.nade * 0.5) return;
+    if (this.known && t - this.knownAt < 3 && !this.m.world.clear(this.eye, head(this.known)) && dist2d(this.known, this.p.pos) < 26) this.nade(['he', this.p.nades.molotov ? 'molotov' : 'inc', 'flash'], clone(this.known), `${this.m.round}o${Math.floor(t / 5)}`);
   }
 
-  private siteCenter(m: Match, i: number): Vec3 {
-    const s = m.map.sites[i % m.map.sites.length];
-    return v3((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2);
+  // -------------------------------------------------- condições da árvore
+  Cego(): boolean { return this.c.blindUntil > this.t + 0.5 && !this.see; }
+  DesarmeNoFim(): boolean { const a = this.m.act; return !!a && a.type === 'defuse' && a.pid === this.p.id && (a.end - this.t < 1.3 || this.m.bomb.end - this.t < (this.p.kit ? 5.6 : 10.6) + 1); }
+  Alvo(): boolean { return !!this.see && this.seen > this.sk.react * (dist(this.eye, this.see.point) > 25 ? 1.25 : 1) * (this.wary > this.t ? 0.75 : 1); }
+  TemArremesso(): boolean { return !!this.throwing || (!!this.calc && !this.calc.hold); }
+  PerdeuAgora(): boolean { return !!this.see || (!!this.known && this.lost < 1.1 && this.t - this.knownAt < 1.4 && this.w.cls !== 'knife'); }
+  /** Pouca vida, pente vazio ou acabou de apanhar sem ver de onde. */
+  Vulneravel(): boolean {
+    const { p, t } = this; if (this.backTo) return true; const g = activeGun(p), danger = this.known && t - this.knownAt < 3 && dist2d(this.known, p.pos) < 26; if (!danger || t < this.backAt || this.r() > this.sk.mind * 0.08 || this.m.bomb.state === 'planted' && this.m.side(p.team) === 1) return false;
+    return !!g && ((p.hp < 35 && this.lost < 3) || (g.mag < this.w.mag * 0.2 && g.res > 0) || t - this.hurtAt < 0.6);
+  }
+  Tarefa(kind: OrderKind | 'qualquer'): boolean { const o = this.order(); return !!o && (kind === 'qualquer' || o.kind === kind); }
+  private order(): Order | undefined { return this.m.mode.rounds ? this.squad.orders.get(this.p.id) : undefined; }
+
+  // ------------------------------------------------------ ações da árvore
+  /** Cego: recua por onde veio, girando para longe, em vez de ficar parado. */
+  RecuarCego(): State { const s = this.p.id % 2 ? 1 : -1, f = dirFrom(this.yaw, 0); this.b |= this.keys(-f.x - f.z * s, -f.z + f.x * s); return OK; }
+
+  Combater(): State {
+    const { m, p, t, sk, eye, w } = this, see = this.see!, gun = activeGun(p), d = dist(eye, see.point);
+    // mira com atraso humano: segue onde o alvo estava há ~80 ms, mais a tendência
+    this.track.push(clone(see.point)); if (this.track.length > 6) this.track.shift(); const old = this.track[0], aim = mad(old, sub(see.point, old), 0.85);
+    if (t > this.errAt) { this.errAt = t + 0.12 + this.r() * 0.22; const settle = clamp(1.7 - (this.seen - sk.react) * 1.1, 0.55, 1.7), e = sk.err * settle * (0.35 + 9 / Math.max(6, d)); this.tx = (this.r() + this.r() - 1) * e; this.ty = (this.r() + this.r() - 1) * e * 0.8; }
+    this.ex += (this.tx - this.ex) * DT * 9; this.ey += (this.ty - this.ey) * DT * 9;
+    const want = anglesTo(eye, aim); want.yaw += this.ex * DEG + p.px * DEG * sk.recoil; want.pitch += this.ey * DEG - p.py * DEG * sk.recoil; this.want = want; this.speed = 1;
+    const melee = w.cls === 'knife', close = w.cls === 'smg' || !!w.pellets || d < 7, off = Math.hypot(angDiff(want.yaw, this.yaw), want.pitch - this.pitch), size = Math.atan2(this.aimHead ? 0.2 : 0.3, d); let b = 0;
+    if (t > this.strafeAt) { this.strafeAt = t + 0.25 + this.r() * 0.6; this.strafe = this.r() < 0.5 ? -1 : 1; this.crouchFight = d > 9 && w.auto && this.r() < 0.35; }
+    const f = dirFrom(this.yaw, 0), side = v3(-f.z * this.strafe, 0, f.x * this.strafe);
+    if (melee && p.guns.some((g) => g && g.mag + g.res > 0) && d > 1.8) this.sel = p.guns[0] ? '1' : '2';
+    else if (melee) { const hung = d > 1.4 && len2d(p.vel) < 0.8; b |= hung ? this.keys(side.x, side.z) : this.keys(see.foe.p.pos.x - p.pos.x, see.foe.p.pos.z - p.pos.z); }
+    else if (w.scope === 'full') { if (p.zoom === 0 && !p.rezoom && d > 6 && !(this.prevB & Btn.ALT)) b |= Btn.ALT; b |= p.t < p.nextFire - 0.35 && w.bolt ? this.keys(side.x, side.z) : this.brake(); }
+    else if (close) b |= this.keys(side.x + (w.pellets ? f.x * 1.5 : 0), side.z + (w.pellets ? f.z * 1.5 : 0));
+    else { const shooting = t > this.pauseUntil; b |= shooting && this.r() < sk.stop ? this.brake() : this.keys(side.x, side.z); if (this.crouchFight && shooting) b |= Btn.CROUCH; }
+    const steady = melee || close || inaccuracy(p) * d < (w.scope === 'full' ? 0.12 : 0.38) || sk.stop < this.r() * 0.4, scoped = w.scope !== 'full' || d <= 6 || (p.zoom > 0 && p.t - p.zoomT > 0.13);
+    if (off < size * 1.4 + 0.012 && steady && scoped && t > this.pauseUntil) {
+      if (melee) { if (d < 1.9) b |= Btn.FIRE; }
+      else if (w.auto) { b |= Btn.FIRE; this.burst += DT; const max = d > 24 ? 0.32 : d > 13 ? 0.65 : 2.5; if (this.burst > max) { this.burst = 0; this.pauseUntil = t + 0.28 + this.r() * 0.25; } }
+      else if (!(this.prevB & Btn.FIRE) && p.t >= p.nextFire + (d > 12 ? w.recover * 0.45 : 0.02)) b |= Btn.FIRE;
+    }
+    if (gun && gun.mag === 0 && p.slot === 1 && p.guns[1]?.mag && d < 16) this.sel = '2';
+    this.key = ''; this.b |= b; void m; return OK;
   }
 
-  /** Decide para onde ir quando não há inimigo à vista. Devolve true se quer usar (plantar/desarmar). */
-  private plan(m: Match, c: Client): boolean {
-    const p = c.p, fresh = m.time - this.knownAt < 6;
-    if (m.mode.bomb && m.map.sites.length) {
-      const atk = m.side(p.team) === 0, b = m.bomb;
-      if (b.state === 'planted') {
-        if (!atk) {
-          if (dist(p.pos, b.pos) < 1.5) return true;
-          if (!this.goal || dist2d(this.goal, b.pos) > 1.2) this.go(m, c, b.pos);
-          return false;
-        }
-        if (!this.goal || dist2d(this.goal, b.pos) > 13) this.go(m, c, this.spotNear(m, b.pos, 4, 12, true));
-        if (this.pi >= this.path.length) { this.holdUntil = m.time + 1; this.holdLook = v3(b.pos.x, b.pos.y + 1.2, b.pos.z); }
-        return false;
-      }
-      if (atk && p.bomb) {
-        if (m.siteAt(p.pos) && this.pi >= this.path.length && this.lost > 0.8) return true;
-        if (!this.goal) {
-          const s = m.map.sites[this.site % m.map.sites.length];
-          this.go(m, c, v3(s.x0 + (s.x1 - s.x0) * (0.25 + this.r() * 0.5), s.y, s.z0 + (s.z1 - s.z0) * (0.25 + this.r() * 0.5)));
-        }
-        return false;
-      }
-      if (!atk && !fresh) {
-        if (!this.goal) this.go(m, c, this.spotNear(m, this.siteCenter(m, this.site), 0, 9, true));
-        else if (this.pi >= this.path.length) {
-          if (this.holdUntil < m.time) {
-            this.holdUntil = m.time + 4 + this.r() * 7; this.holdLook = this.approach(m, c);
-            if (this.r() < 0.35) this.site++;
-            this.goal = null;
-          }
-        }
-        return false;
-      }
-    }
-    if (this.goal && this.pi < this.path.length) return false;
-    if (this.goal && this.pi >= this.path.length && this.holdUntil < m.time && this.r() < 0.4 && !fresh) {
-      this.holdUntil = m.time + 0.8 + this.r() * 2.2; this.holdLook = this.approach(m, c); this.goal = null;
-      return false;
-    }
-    if (this.known && fresh) {
-      if (dist2d(this.known, p.pos) < 2.5) { this.known = null; this.goal = null; return false; }
-      this.go(m, c, this.known);
-      return false;
-    }
-    // patrulha: puxa para o lado do adversário no começo, depois para pontos soltos
-    const list = m.mode.rounds ? (m.mode.bomb ? m.map.bombSpawns : m.map.spawns)[1 - m.side(p.team)] : m.map.dmSpawns;
-    const s = list[Math.floor(this.r() * list.length)];
-    this.go(m, c, this.r() < 0.55 ? v3(s.x, s.y, s.z) : this.nav.random(this.r).pos);
-    return false;
+  Arremessar(): State {
+    this.b |= this.brake(); const th = this.throwing, { p, t } = this; if (!th) { this.compute(); return State.RUNNING; } this.want = { yaw: th.yaw, pitch: th.pitch }; this.speed = 1;
+    if (t > th.until || (p.slot !== 4 && p.t > p.drawEnd + 1.2)) { this.throwing = null; return OK; }
+    if (p.slot !== 4) this.sel = th.kind; else if (p.t >= p.drawEnd && (!p.pin || Math.abs(angDiff(th.yaw, this.yaw)) + Math.abs(th.pitch - this.pitch) > 0.05)) this.b |= Btn.FIRE; else if (p.pin) this.nadeAt = t + 2.5;
+    return State.RUNNING;
+  }
+  /** O alvo acabou de sumir: segura a mira onde ele estava. */
+  SegurarAngulo(): State { const k = this.see?.point ?? (this.known && head(this.known, 1.45)); if (k) this.want ??= anglesTo(this.eye, k); this.b |= this.brake(); return OK; }
+
+  Recuar(): State {
+    const { p, t } = this; if (!this.backTo) { this.backTo = this.squad.tac.cover(p.pos, this.known!); this.backAt = t + 6; if (!this.backTo) return State.FAILED; this.go(this.backTo, 'recuo'); }
+    const g = activeGun(p), done = this.pi >= this.path.length; if (done) { this.b |= this.brake(); if (g && g.mag < this.w.mag * 0.7 && g.res > 0 && !p.reloadEnd) this.b |= Btn.RELOAD; if (!p.reloadEnd && t > this.backAt - 3.6) this.backTo = null; } else { this.b |= this.follow(); if (t > this.backAt - 2.5) this.backTo = null; }
+    if (this.known) this.want ??= anglesTo(this.eye, head(this.known)); if (!this.backTo) this.key = ''; return OK;
   }
 
-  /** De onde o adversário provavelmente vem. */
-  private approach(m: Match, c: Client): Vec3 {
-    const src = this.known && m.time - this.knownAt < 10 ? this.known : (() => {
-      const l = (m.mode.bomb ? m.map.bombSpawns : m.map.spawns)[1 - m.side(c.p.team)][0];
-      return v3(l.x, l.y, l.z);
-    })();
-    const path = this.nav.path(c.p.pos, src), eye = eyePos(c.p);
-    let out = v3(src.x, src.y + 1.5, src.z);
-    if (path) for (let i = 1; i < path.length; i++) {
-      const q = v3(path[i].x, path[i].y + 1.55, path[i].z);
-      if (!m.world.clear(eye, q)) break;
-      if (dist2d(q, eye) > 1.5) out = q;
-    }
-    return out;
+  /** Vai até o posto e vigia dali: olha para a entrada, alternando com as outras que enxerga. */
+  Ocupar(): State {
+    const { p, t, w } = this, o = this.order()!; this.utility(o); if (this.TemArremesso()) return OK;
+    if (!this.travel(o)) { const near = dist2d(p.pos, o.to) < 16; if (o.quiet && near && this.m.phase === 'live' && this.r() < 1.1 * this.sk.mind) this.b |= Btn.WALK; this.b |= this.follow(); this.gaze(o); this.run(o); return OK; }
+    this.b |= this.brake(); if (this.calc) this.compute(); if (t > this.lookNext) { this.lookNext = t + 2 + this.r() * 3; const l = (o.look ?? []).filter((q) => this.m.world.clear(this.eye, head(q))); this.lookK++; this.lookAt = l.length ? head(l[this.r() < 0.65 ? 0 : this.lookK % l.length]) : null; if (!this.lookAt && o.look?.[0]) this.lookAt = this.toward(o.look[0]); this.crouchFight = this.r() < 0.25; }
+    const k = this.known && t - this.knownAt < 5 ? (this.m.world.clear(this.eye, head(this.known)) ? head(this.known) : this.toward(this.known)) : this.lookAt; if (k) this.want ??= anglesTo(this.eye, k); this.speed = 0.7;
+    if (this.crouchFight && o.kind === 'segurar') this.b |= Btn.CROUCH; if (w.scope === 'full' && p.zoom === 0 && !(this.prevB & Btn.ALT)) this.b |= Btn.ALT; return OK;
+  }
+  /** Quina por onde alguém vindo de `q` vai aparecer: o ponto mais distante do caminho que ainda se vê. */
+  private toward(q: Vec3): Vec3 { const path = this.nav.path(this.p.pos, q); let out = head(q); if (path) for (let i = 1; i < path.length; i++) { const h = head(path[i], 1.55); if (!this.m.world.clear(this.eye, h)) { if (i === 1) out = h; break; } if (dist2d(h, this.eye) > 1.5) out = h; } return out; }
+
+  Avancar(): State {
+    const o = this.order()!; this.utility(o); if (this.TemArremesso()) return OK;
+    if (this.travel(o)) return this.Ocupar(); this.b |= this.follow(); this.gaze(o); if (o.kind === 'salvar') this.want = this.ahead() ? anglesTo(this.eye, this.ahead()!) : null; this.run(o); return OK;
+  }
+  /** Longe do perigo corre de faca na mão, como todo mundo faz. */
+  private run(o: Order): void {
+    const { p, t } = this, calm = t - this.knownAt > 6 && t - this.hurtAt > 5 && this.m.phase === 'live' && t - this.m.liveAt < 16, far = dist2d(p.pos, o.to) > 20 && !o.check; if (this.sk.mind > 0.5 && calm && far && t - this.m.liveAt < 9) { if (p.slot !== 3 && !p.pin) this.sel = '3'; } else if (p.slot === 3) this.sel = p.guns[0] ? '1' : '2';
   }
 
-  private solveThrow(m: Match, c: Client, to: Vec3): { yaw: number; pitch: number } | null {
-    const eye = eyePos(c.p), { yaw } = anglesTo(eye, to);
-    let best: number | null = null, bd = 2.6;
-    for (let deg = -10; deg <= 48; deg += 4) {
-      const n = throwNade(m.world, eye, yaw, deg * DEG, v3(), 1);
-      for (let i = 0; i < 45; i++) if (stepNade(m.world, n, [], DT * 2).floor) break;
-      const d = dist(n.pos, to);
-      if (d < bd) { bd = d; best = deg * DEG; }
-    }
-    return best === null ? null : { yaw, pitch: best };
+  Plantar(): State {
+    const { m, p, t } = this, o = this.order()!; if (!p.bomb) return State.FAILED; const safe = this.lost > 0.8 && t - this.hurtAt > 1;
+    if (this.travel(o) || (m.siteAt(p.pos) && this.left() < 12)) { if (!safe && this.left() > 6 || !m.siteAt(p.pos)) return this.Ocupar(); return this.UsarBomba(); }
+    this.utility(o); if (this.TemArremesso()) return OK; this.b |= this.follow(); this.gaze(o); this.run(o); return OK;
+  }
+  private left(): number { return this.m.phaseEnd - this.t; }
+  UsarBomba(): State {
+    const { m, p } = this; this.b |= Btn.USE | this.brake(); this.want = m.bomb.state === 'planted' ? anglesTo(this.eye, m.bomb.pos) : m.act?.pid === p.id ? { yaw: this.yaw, pitch: -0.7 } : anglesTo(this.eye, mad(p.pos, dirFrom(this.yaw, 0), 1)); return OK;
+  }
+  Desarmar(): State {
+    const { m, p } = this, b = m.bomb; if (b.state !== 'planted') return State.FAILED; const o = this.order()!;
+    if (dist(p.pos, b.pos) < 1.5) { const mine = m.act?.pid === p.id, rush = b.end - this.t < (p.kit ? 5 : 10) + 2.5; if (m.act && !mine) return this.Ocupar(); if (mine || rush || this.lost > 0.6) return this.UsarBomba(); }
+    if (dist2d(p.pos, b.pos) > 7) this.utility(o); if (this.TemArremesso()) return OK; this.travel(o); this.b |= this.follow(); this.gaze(o); return OK;
   }
 
-  // ------------------------------------------------------------------ ciclo
+  /** Duelo: avança por uma rota, para em coberturas e fecha em quem for visto. */
+  Cacar(): State {
+    const { t, p } = this, o = this.order()!; this.utility(o); if (this.TemArremesso()) return OK;
+    if (t < this.holdUntil) { this.b |= this.brake(); const k = this.known && t - this.knownAt < 6 ? this.toward(this.known) : this.lookAt; if (k) this.want ??= anglesTo(this.eye, k); if (this.w.scope === 'full' && p.zoom === 0 && !(this.prevB & Btn.ALT)) this.b |= Btn.ALT; return OK; }
+    if (this.travel(o)) { const fresh = this.known && t - this.knownAt < 6 && dist2d(this.known, p.pos) > 2.5; this.go(fresh ? this.known! : this.nav.random(this.r).pos, o.key); this.goal = o.to; }
+    // de tempos em tempos para numa quina e escuta
+    if (this.m.phase === 'live' && t > this.lookNext + 2.5 && this.r() < 0.006 * this.sk.mind) { this.holdUntil = t + 0.8 + this.r() * 2.4; this.lookNext = t + 1; this.lookAt = this.ahead(); }
+    this.b |= this.follow(); if (this.known && t - this.knownAt < 5 && dist2d(this.known, p.pos) < 12 && this.p.id % 3 === 0) this.b |= Btn.WALK; this.gaze(); return OK;
+  }
+  /** Sem tarefa (mata-mata, corrida): vai atrás do último contato ou patrulha. */
+  Patrulhar(): State {
+    const { t, p, m } = this; this.utility(); if (this.TemArremesso()) return OK; const fresh = this.known && t - this.knownAt < 6;
+    if (t < this.holdUntil && !fresh) { this.b |= this.brake(); if (this.lookAt) this.want ??= anglesTo(this.eye, this.lookAt); return OK; }
+    if (!this.goal || this.key !== 'ronda' && this.key !== 'caca' || this.pi >= this.path.length || (fresh && this.key === 'ronda')) {
+      if (fresh && dist2d(this.known!, p.pos) > 2.5) this.go(this.known!, 'caca'); else { this.known = null; if (this.key === 'ronda' && this.r() < 0.3) { this.holdUntil = t + 0.6 + this.r() * 1.8; this.lookAt = this.ahead(); } const l = m.map.dmSpawns, s = l[Math.floor(this.r() * l.length)]; this.go(this.r() < 0.4 ? v3(s.x, s.y, s.z) : this.nav.random(this.r).pos, 'ronda'); }
+    }
+    this.b |= this.follow(); this.gaze(); return OK;
+  }
 
+  // ----------------------------------------------------------------- ciclo
   think(m: Match, c: Client): Cmd {
-    const p = c.p, sk = this.sk, t = m.time, cmd: Cmd = { seq: ++this.seq, b: 0, yaw: this.yaw, pitch: this.pitch, sel: '', rt: m.tickN };
-    if (!p.alive || m.phase === 'over') { this.prevB = 0; return cmd; }
-    if (!this.bought && t > this.buyAt) this.shop(m, c);
-    if (m.phase === 'freeze' || m.phase === 'wait') return cmd;
+    const p = c.p, sk = this.sk, t = m.time, cmd: Cmd = { seq: ++this.seq, b: 0, yaw: this.yaw, pitch: this.pitch, sel: '', rt: m.tickN }; this.m = m; this.c = c; this.p = p; this.t = t; this.squad = Squad.of(this.nav, m, p.team);
+    if (m.phase !== 'wait') this.squad.update(m); if (!p.alive || m.phase === 'over') { this.prevB = 0; return cmd; }
+    if (!this.bought && t > this.buyAt) this.shop(m, c); if (m.phase === 'freeze' || m.phase === 'wait') return cmd;
+    this.eye = eyePos(p); this.w = activeWeapon(p); this.b = 0; this.want = null; this.speed = 1; this.sel = ''; const gun = activeGun(p);
+    this.listen(); const see = (this.see = this.look());
+    if (see) { if (this.seen === 0 || this.foeId !== see.foe.p.id) { this.aimHead = this.r() < sk.head; this.track = []; if (this.foeId !== see.foe.p.id) this.seen = Math.min(this.seen, sk.react * 0.6); } this.foeId = see.foe.p.id; this.seen += DT; this.lost = 0; this.throwing = this.calc = null; this.backTo = null; this.known = clone(see.foe.p.pos); this.knownAt = t; this.hurtFrom = null; }
+    else { this.lost += DT; if (this.lost > 0.35) { this.seen = Math.max(0, this.seen - DT * 2); this.track = []; } }
+    if (this.known && t - this.knownAt < 4) this.wary = t + 1;
+    if (this.hurtFrom) { if (t - this.hurtAt < 0.7) { this.known = this.hurtFrom; this.knownAt = t; this.want = anglesTo(this.eye, head(this.hurtFrom, 1.4)); } else this.hurtFrom = null; }
 
-    this.listen(m, c);
-    const eye = eyePos(p), w = activeWeapon(p), gun = activeGun(p);
-    const see = this.look(m, c);
-    let b = 0, want: { yaw: number; pitch: number } | null = null, speed = 1;
+    if (!see) this.burst = 0;
+    this.tree.step();
 
-    if (see) {
-      if (this.seen === 0) this.aimHead = this.r() < sk.head;
-      this.seen += DT; this.lost = 0; this.throwing = null;
-      this.known = clone(see.foe.p.pos); this.knownAt = t;
-    } else {
-      this.lost += DT;
-      if (this.lost > 0.35) { this.seen = Math.max(0, this.seen - DT * 2); this.track = []; }
+    if (!see && !this.throwing) {
+      // arma certa na mão, recarga quando não há ninguém por perto e luneta fechada para andar
+      if (!this.sel && p.slot !== 1 && p.slot !== 3 && p.guns[0] && p.t > p.drawEnd) this.sel = '1'; else if (!this.sel && p.slot === 3 && !this.m.mode.rounds && p.guns.some(Boolean)) this.sel = p.guns[0] ? '1' : '2';
+      if (gun && !p.reloadEnd && this.lost > 1.4 && gun.res > 0 && gun.mag < this.w.mag * (t - this.knownAt > 4 ? 0.7 : 0.3) && m.act?.pid !== p.id) this.b |= Btn.RELOAD;
+      if (this.w.scope === 'full' && p.zoom > 0 && this.b & 15 && len2d(p.vel) > 1.5 && !(this.prevB & Btn.ALT)) this.b |= Btn.ALT;
     }
-    if (this.hurtFrom && !see) { this.known = this.hurtFrom; this.knownAt = t; want = anglesTo(eye, v3(this.hurtFrom.x, this.hurtFrom.y + 1.4, this.hurtFrom.z)); if (this.r() < 0.05) this.hurtFrom = null; }
-    if (see) this.hurtFrom = null;
-
-    const d = see ? dist(eye, see.point) : 99;
-    const engaged = !!see && this.seen > sk.react * (d > 25 ? 1.25 : 1);
-
-    if (see && engaged) {
-      // mira com atraso humano: segue onde o alvo estava há ~80 ms, mais a tendência
-      this.track.push(clone(see.point));
-      if (this.track.length > 6) this.track.shift();
-      const old = this.track[0], aim = mad(old, sub(see.point, old), 0.85);
-      if (t > this.errAt) {
-        this.errAt = t + 0.12 + this.r() * 0.22;
-        const settle = clamp(1.7 - (this.seen - sk.react) * 1.1, 0.55, 1.7), e = sk.err * settle * (0.35 + 9 / Math.max(6, d));
-        this.tx = (this.r() + this.r() - 1) * e; this.ty = (this.r() + this.r() - 1) * e * 0.8;
-      }
-      this.ex += (this.tx - this.ex) * DT * 9; this.ey += (this.ty - this.ey) * DT * 9;
-      want = anglesTo(eye, aim);
-      want.yaw += this.ex * DEG + p.px * DEG * sk.recoil; want.pitch += this.ey * DEG - p.py * DEG * sk.recoil;
-
-      const melee = w.cls === 'knife', close = w.cls === 'smg' || !!w.pellets || d < 7;
-      const off = Math.hypot(angDiff(want.yaw, this.yaw), want.pitch - this.pitch), size = Math.atan2(this.aimHead ? 0.2 : 0.3, d);
-
-      if (t > this.strafeAt) {
-        this.strafeAt = t + 0.25 + this.r() * 0.6; this.strafe = this.r() < 0.5 ? -1 : 1;
-        this.crouchFight = d > 9 && w.auto && this.r() < 0.35;
-      }
-      const f = dirFrom(this.yaw, 0), side = v3(-f.z * this.strafe, 0, f.x * this.strafe);
-      if (melee) {
-        // preso numa quina com o alvo à vista: contorna pelo lado
-        const hung = d > 1.4 && len2d(p.vel) < 0.8;
-        b |= hung ? this.keys(side.x, side.z) : this.keys(see.foe.p.pos.x - p.pos.x, see.foe.p.pos.z - p.pos.z);
-      }
-      else if (w.scope === 'full') {
-        if (p.zoom === 0 && !p.rezoom && d > 6 && !(this.prevB & Btn.ALT)) b |= Btn.ALT;
-        b |= p.t < p.nextFire - 0.35 && w.bolt ? this.keys(side.x, side.z) : this.brake(c);
-      } else if (close) b |= this.keys(side.x + (w.pellets ? f.x * 1.5 : 0), side.z + (w.pellets ? f.z * 1.5 : 0));
-      else {
-        const shooting = t > this.pauseUntil;
-        b |= shooting && this.r() < sk.stop ? this.brake(c) : this.keys(side.x, side.z);
-        if (this.crouchFight && shooting) b |= Btn.CROUCH;
-      }
-      const steady = melee || close || inaccuracy(p) * d < (w.scope === 'full' ? 0.12 : 0.38) || sk.stop < this.r() * 0.4;
-      const scoped = w.scope !== 'full' || d <= 6 || (p.zoom > 0 && p.t - p.zoomT > 0.13);
-      if (off < size * 1.4 + 0.012 && steady && scoped && t > this.pauseUntil) {
-        if (melee) { if (d < 1.9) b |= Btn.FIRE; } else if (w.auto) {
-          b |= Btn.FIRE; this.burst += DT;
-          const max = d > 24 ? 0.32 : d > 13 ? 0.65 : 2.5;
-          if (this.burst > max) { this.burst = 0; this.pauseUntil = t + 0.28 + this.r() * 0.25; }
-        } else if (!(this.prevB & Btn.FIRE) && p.t >= p.nextFire + (d > 12 ? w.recover * 0.45 : 0.02)) b |= Btn.FIRE;
-      }
-      if (gun && gun.mag === 0 && p.slot === 1 && p.guns[1]?.mag && d < 16) cmd.sel = '2';
-      this.goal = null;
-    } else if (this.throwing) {
-      const th = this.throwing;
-      want = { yaw: th.yaw, pitch: th.pitch };
-      if (t > th.until || p.slot !== 4 && p.t > p.drawEnd + 1.2) this.throwing = null;
-      else if (p.slot !== 4) cmd.sel = th.kind;
-      else if (p.t >= p.drawEnd && (!p.pin || Math.abs(angDiff(want.yaw, this.yaw)) + Math.abs(want.pitch - this.pitch) > 0.05)) b |= Btn.FIRE;
-      b |= this.brake(c);
-    } else {
-      this.burst = 0;
-      if (gun && p.slot !== 1 && p.guns[0] && p.t > p.drawEnd) cmd.sel = '1';
-      if (gun && !p.reloadEnd && this.lost > 1.4 && gun.mag < w.mag * 0.6 && gun.res > 0) b |= Btn.RELOAD;
-      if (w.scope === 'full' && p.zoom > 0 && t > this.holdUntil && !(this.prevB & Btn.ALT)) b |= Btn.ALT;
-
-      // segura o ângulo onde perdeu o alvo antes de avançar
-      if (this.known && this.lost < 1.1 && t - this.knownAt < 1.4 && !want) {
-        want = anglesTo(eye, v3(this.known.x, this.known.y + 1.45, this.known.z));
-        b |= this.brake(c);
-      } else {
-        if (t > this.nadeCheck) {
-          this.nadeCheck = t + 1.5;
-          const at = this.known, dk = at ? dist2d(at, p.pos) : 0;
-          if (at && t - this.knownAt < 4 && dk > 8 && dk < 24 && this.r() < sk.nade) {
-            const kind = (['he', 'molotov', 'flash', 'smoke'] as NadeId[]).find((k) => p.nades[k] > 0), s = kind && this.solveThrow(m, c, at);
-            if (kind && s) this.throwing = { ...s, kind, until: t + 3 };
-          }
-        }
-        const use = this.plan(m, c);
-        if (use) {
-          b |= Btn.USE;
-          want = m.act?.pid === p.id ? { yaw: this.yaw, pitch: -0.7 } : anglesTo(eye, m.bomb.state === 'planted' ? m.bomb.pos : mad(p.pos, dirFrom(this.yaw, 0), 1));
-        } else if (t < this.holdUntil) {
-          b |= this.brake(c);
-          if (this.holdLook) want ??= anglesTo(eye, this.holdLook);
-          if (w.scope === 'full' && p.zoom === 0 && !(this.prevB & Btn.ALT)) b |= Btn.ALT;
-        } else {
-          if (t > this.repathAt && this.goal) this.go(m, c, this.goal);
-          b |= this.follow(m, c);
-          const near = this.known && t - this.knownAt < 5 && dist2d(this.known, p.pos) < 12;
-          if (this.slow && near) b |= Btn.WALK;
-          if (t - this.jumpAt < 0.05) b |= Btn.JUMP;
-          const k = this.known && t - this.knownAt < 3 && m.world.clear(eye, v3(this.known.x, this.known.y + 1.5, this.known.z)) ? v3(this.known.x, this.known.y + 1.5, this.known.z) : this.ahead(m, c);
-          if (k) want ??= anglesTo(eye, k);
-          speed = 0.55;
-        }
-      }
-    }
-
-    if (want) {
-      const max = sk.turn * DEG * DT * speed, g = Math.min(1, sk.gain * DT * (engaged ? 1.2 : 0.8));
-      this.yaw += clamp(angDiff(want.yaw, this.yaw) * g, -max, max);
-      this.pitch += clamp((clamp(want.pitch, -1.4, 1.4) - this.pitch) * g, -max, max);
-    }
-    cmd.b = b; cmd.yaw = this.yaw; cmd.pitch = this.pitch;
-    this.prevB = b;
-    return cmd;
+    // luz amiga no ar (ou inimiga, para quem é rápido): vira o rosto
+    if (!this.Alvo()) for (const n of m.nades) if (n.kind === 'flash' && t - n.born > 0.75 && dist(n.pos, this.eye) < 22 && (m.clients.get(n.owner)?.p.team === p.team ? this.r() < sk.mind + 0.3 : sk.mind > 0.85) && m.world.clear(this.eye, n.pos)) { this.want = { yaw: anglesTo(this.eye, n.pos).yaw + Math.PI, pitch: 0 }; this.speed = 1; }
+    const want = this.want as { yaw: number; pitch: number } | null;
+    if (want) { const max = sk.turn * DEG * DT * this.speed, g = Math.min(1, sk.gain * DT * (see ? 1.2 : 0.8)); this.yaw += clamp(angDiff(want.yaw, this.yaw) * g, -max, max); this.pitch += clamp((clamp(want.pitch, -1.4, 1.4) - this.pitch) * g, -max, max); }
+    cmd.b = this.b; cmd.sel = this.sel; cmd.yaw = this.yaw; cmd.pitch = this.pitch; this.prevB = this.b; return cmd;
   }
 }

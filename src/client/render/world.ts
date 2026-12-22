@@ -84,9 +84,20 @@ function props(list: Prop[]): THREE.Group {
       if (door) { put(1.5, 2.5, 0.1, 0, 1.25, 0.03, 0xe6dcc8); put(1.2, 2.3, 0.1, 0, 1.15, 0.06, c); for (const a of [-0.28, 0.28]) { put(0.42, 0.85, 0.05, a, 1.68, 0.11, c); put(0.42, 0.7, 0.05, a, 0.6, 0.11, c); } put(0.06, 0.16, 0.08, 0.48, 1.1, 0.13, 0xd9c27a, 'metal'); }
       else { put(1.3, 1.6, 0.1, 0, 0, 0.03, 0xe6dcc8); put(1.02, 1.32, 0.06, 0, 0, 0.07, 0x26343c); put(0.06, 1.32, 0.05, 0, 0, 0.1, 0xe6dcc8); put(1.02, 0.06, 0.05, 0, 0.1, 0.1, 0xe6dcc8); put(1.5, 0.1, 0.24, 0, -0.84, 0.1, 0xe6dcc8); for (const a of [-0.86, 0.86]) put(0.4, 1.4, 0.06, a, 0, 0.06, c); }
     }
+    else if (p.type === 'cable' && p.to) {
+      // varal de bandeirinhas atravessando a rua
+      const t = p.to, L = Math.hypot(t.x - x, t.z - z), n = Math.round(L / 0.55), at = (i: number): [number, number, number] => [x + (t.x - x) * i / n, y + (t.y - y) * i / n - Math.sin(Math.PI * i / n) * L * 0.05, z + (t.z - z) * i / n], c = [0xd9432f, 0xf2c230, 0x2f7fb8, 0x3c9a5a, 0xf4efe4], a = Math.atan2(-(t.z - z), t.x - x);
+      for (let i = 0; i < n; i++) { k.rod(at(i), at(i + 1), 0.012, 0.012, 0x4a4038); if (i) { const q = at(i); k.box(0.26, 0.24, 0.012, [q[0], q[1] - 0.13, q[2]], c[i % 5], 'matte', [0, a, 0]); for (const o of [-0.085, 0.085]) k.box(0.09, 0.1, 0.012, [q[0] + Math.cos(a) * o, q[1] - 0.29, q[2] - Math.sin(a) * o], c[i % 5], 'matte', [0, a, 0]); } }
+    }
     else if (p.type === 'crane') { const c = 0xd2572e; for (const a of [-9, 9]) for (const b of [-4, 4]) k.box(1, 26, 1, [x + a, 12, z + b], c); k.box(20, 1.4, 1.4, [x, 24, z + 4], c).box(20, 1.4, 1.4, [x, 24, z - 4], c).box(2.4, 2.2, 62, [x, 27, z + 6], c).box(1, 13, 1, [x, 33, z], c).box(5, 4, 6, [x, 29, z - 12], 0xe9e5da).rod([x, 27, z + 14], [x, 12, z + 14], 0.1, 0.1, 0x33383d).box(6, 2.5, 2.4, [x, 11, z + 14], 0x2f6f9f); }
   }
   const g = k.build(); g.traverse((o) => { o.receiveShadow = true; });
+  for (const p of list) if (p.type === 'sign') {
+    // letra do ponto e seta pintadas na parede com estêncil
+    const c = document.createElement('canvas'), q = c.getContext('2d')!, arrow = p.color ?? 0; c.width = arrow ? 256 : 128; c.height = 128; q.fillStyle = '#b3261c'; q.font = '900 118px "Archivo Variable",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(p.text ?? 'A', arrow > 0 ? 64 : c.width - 64, 70);
+    if (arrow) { q.save(); q.translate(arrow > 0 ? 180 : 76, 64); q.scale(arrow, 1); q.beginPath(); q.moveTo(-52, -13); q.lineTo(8, -13); q.lineTo(8, -40); q.lineTo(56, 0); q.lineTo(8, 40); q.lineTo(8, 13); q.lineTo(-52, 13); q.fill(); q.restore(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry((c.width / 128) * 1.1 * p.s, 1.1 * p.s), new THREE.MeshLambertMaterial({ map: t, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2 })); m.position.set(p.x + Math.sin(p.rot) * 0.02, p.y, p.z + Math.cos(p.rot) * 0.02); m.rotation.y = p.rot; m.receiveShadow = true; g.add(m);
+  }
   if (leaf.length) { leaf.forEach((q) => q.deleteAttribute('uv')); const m = new THREE.Mesh(mergeGeometries(leaf)!, new THREE.MeshLambertMaterial({ color: 0x7fae52, emissive: 0x24380f, side: THREE.DoubleSide })); m.castShadow = true; g.add(m); }
   return g;
 }
@@ -109,7 +120,7 @@ function sky(map: GameMap): THREE.Mesh {
 
 export function lights(scene: THREE.Scene, map: GameMap): THREE.DirectionalLight {
   const t = map.theme, sun = new THREE.DirectionalLight(t.sun, t.sunI), d = normalize(t.sunDir), R = Math.max(map.bounds[2], map.bounds[3]) + 5;
-  sun.position.set(d.x * 60, d.y * 60, d.z * 60);   Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 5, far: 130 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
+  sun.position.set(d.x * 90, d.y * 90, d.z * 90); Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 5, far: 190 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
   scene.add(sun, new THREE.HemisphereLight(t.sky, t.ground, t.ambI * 1.5)); scene.fog = new THREE.Fog(t.fog, t.fogNear, t.fogFar);
   applyVideo(scene, sun); return sun;
 }

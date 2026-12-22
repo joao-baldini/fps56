@@ -26,6 +26,8 @@ export interface Settings extends Graphics {
   /** Sala de treino: as regras dos alvos e o recorde do desafio. */
   tr_count: number; tr_arc: number; tr_dist: string; tr_move: string; tr_armor: boolean; tr_head: boolean; tr_ammo: boolean; trBest: number;
   map: string; mode: string; diff: string; economy: boolean;
+  /** Duelo e Bomba: jogadores da sua equipe, da outra, e rodadas para vencer. A economia da Bomba é separada. */
+  duA: number; duB: number; duR: number; boA: number; boB: number; boR: number; boEco: boolean;
 }
 export const DEFAULTS: Settings = {
   name: 'Você', sens: 1.6, zoomSens: 1, volume: 0.6,
@@ -33,7 +35,7 @@ export const DEFAULTS: Settings = {
   vmFov: 60, vmX: 1, vmY: 1, vmZ: 0, knife: 'padrao', leftHand: false, vmBob: 100,
   crossColor: '#5dff7f', crossSize: 6, crossGap: 3, crossThick: 2, crossOutline: 1, crossAlpha: 100, crossDot: false, crossT: false, crossDyn: true,
   tr_count: 10, tr_arc: 180, tr_dist: 'medio', tr_move: 'parado', tr_armor: true, tr_head: false, tr_ammo: false, trBest: 0,
-  map: 'poeira', mode: 'duelo', diff: 'medio', economy: false,
+  map: 'poeira', mode: 'duelo', diff: 'medio', economy: false, duA: 1, duB: 1, duR: 7, boA: 5, boB: 5, boR: 7, boEco: true,
 };
 const KEY = 'rixa:v3', OLD = ['rixa:v2', 'rixa:v1'];
 

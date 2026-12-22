@@ -64,7 +64,9 @@ interface NadeEnt extends NadeInfo, NadeBody { owner: number; born: number; next
 interface DecoyEnt { id: number; pos: Vec3; owner: number; w: string; end: number; next: number; burst: number }
 interface FireEnt extends ZoneInfo { owner: number; next: number; w: string }
 
-export interface MatchOpts { map: GameMap; mode: ModeId; /** Dinheiro e compra como no competitivo; sem isso tudo é grátis. */ economy?: boolean; seed?: number; target?: number; world?: World }
+/** Cabem 16 no total: é o que os pacotes e os nascimentos suportam. */
+export const MAX_TEAM = 8;
+export interface MatchOpts { map: GameMap; mode: ModeId; /** Dinheiro e compra como no competitivo; sem isso tudo é grátis. */ economy?: boolean; seed?: number; target?: number; /** Jogadores de cada equipe. */ slots?: [number, number]; world?: World }
 
 /** Partida autoritativa. Não sabe nada de rede nem de tela: recebe comandos, devolve snapshots. */
 export class Match {
@@ -72,6 +74,8 @@ export class Match {
   readonly world: World;
   readonly mode: ModeDef;
   readonly target: number;
+  /** Vagas de cada equipe: podem ser diferentes e mudar no meio da partida. */
+  slots: [number, number];
   /** Tudo grátis, com colete e capacete. */
   readonly free: boolean;
   clients = new Map<number, Client>();
@@ -99,6 +103,8 @@ export class Match {
   winner = -1;
   /** Só no treino. */
   train: TrainOpts = { ...TRAIN };
+  /** Sala aberta: equipe vazia volta a esperar gente em vez de encerrar a partida. */
+  hold = false;
   private nextId = 1;
   private rand: () => number;
 
@@ -106,7 +112,7 @@ export class Match {
     this.map = o.map;
     this.world = o.world ?? new World(o.map.solids, o.map.ladders);
     this.mode = MODES[o.mode];
-    this.target = o.target ?? this.mode.target;
+    this.target = o.target ?? this.mode.target; this.slots = o.slots ?? [Math.ceil(this.mode.size / 2), Math.floor(this.mode.size / 2)];
     this.free = !this.mode.ladder && !(this.mode.rounds && o.economy);
     this.rand = rng(o.seed ?? 1);
   }
@@ -123,17 +129,39 @@ export class Match {
       pref: { guns: ['ak47', 'deagle'], nades: [], zeus: false }, ping: 0, stride: 0, brain, outbox: [],
     };
     this.clients.set(id, c);
-    if (this.phase !== 'wait') { if (!this.mode.rounds && this.phase !== 'over') this.spawnDm(c); } else if (this.clients.size >= Math.min(2, this.mode.size)) this.begin();
+    if (this.phase === 'wait') { if (this.mode.size === 1 || new Set([...this.clients.values()].map((o) => o.p.team)).size > 1) this.begin(); }
+    else if (!this.mode.rounds) { if (this.phase !== 'over') this.spawnDm(c); } else if (this.phase === 'freeze') this.enter(c);
     return c;
   }
 
   removePlayer(id: number): void {
     const c = this.clients.get(id);
     if (!c) return;
-    this.clients.delete(id);
-    this.emit({ k: 'left', name: c.p.name });
+    if (c.p.alive && c.p.bomb) { c.p.bomb = false; if (this.phase === 'live') this.addDrop(null, v3(c.p.pos.x, c.p.pos.y + 0.5, c.p.pos.z)); }
+    if (this.act?.pid === id) this.act = null;
+    this.clients.delete(id); this.bombFor();
+    if (!c.brain) this.emit({ k: 'left', name: c.p.name });
     const left = [...this.clients.values()].filter((o) => o.p.team === c.p.team).length;
-    if (!left && this.phase !== 'over' && this.phase !== 'wait') this.finish(1 - c.p.team, 'left');
+    if (!left && this.phase !== 'over' && this.phase !== 'wait') { if (this.hold) { this.clearEnts(); this.bomb.state = 'none'; this.setPhase('wait', 0); } else this.finish(1 - c.p.team, 'left'); } else if (this.mode.rounds && this.phase === 'live') this.checkElim();
+  }
+
+  /** Passa para a outra equipe; com ela cheia, um bot de lá vem para cá. No meio da rodada, volta na próxima. */
+  switchTeam(id: number): boolean {
+    const c = this.clients.get(id); if (!c || this.mode.train || this.phase === 'over') return false;
+    const to = 1 - c.p.team, there = [...this.clients.values()].filter((o) => o.p.team === to), bot = there.length >= this.slots[to] ? there.find((o) => o.brain) : undefined;
+    if (!bot && there.length >= MAX_TEAM || !bot && ![...this.clients.values()].some((o) => o !== c && o.p.team === c.p.team)) return false;
+    if (!bot) { this.slots[to] = Math.max(this.slots[to], there.length + 1); }
+    for (const o of bot ? [c, bot] : [c]) {
+      const p = o.p; if (p.bomb) { p.bomb = false; if (this.phase === 'live') this.addDrop(null, v3(p.pos.x, p.pos.y + 0.5, p.pos.z)); }
+      if (this.act?.pid === p.id) this.act = null; p.team = 1 - p.team; p.guns = [null, null]; p.nades = noNades(); p.armor = 0; p.helmet = p.kit = p.zeus = false;
+      if (this.mode.rounds) { p.alive = false; if (this.phase === 'freeze') this.enter(o); } else this.spawnDm(o);
+    }
+    this.bombFor(); this.emit({ k: 'team', p: c.p.id, team: to }); if (this.mode.rounds && this.phase === 'live') this.checkElim(); return true;
+  }
+  /** Na preparação, a bomba nunca fica sem dono. */
+  private bombFor(): void {
+    if (!this.mode.bomb || this.phase !== 'freeze' || [...this.clients.values()].some((c) => c.p.bomb)) return;
+    const at = [...this.clients.values()].filter((c) => c.p.alive && this.side(c.p.team) === 0); if (at.length) { at[Math.floor(this.rand() * at.length)].p.bomb = true; this.bomb.state = 'carried'; }
   }
 
   begin(): void {
@@ -192,24 +220,34 @@ export class Match {
     this.reports = [];
     this.ready.clear();
     this.bomb = { state: 'none', pos: v3(), site: '', at: 0, end: 0 };
-    const count = [0, 0];
-    for (const c of this.clients.values()) {
-      const p = c.p, sd = this.side(p.team);
-      if (!p.alive) { p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = p.zeus = false; p.nades = noNades(); }
-      if (this.free) this.outfit(c);
-      if (!p.guns[1]) p.guns[1] = makeGun(this.mode.bomb && sd === 0 ? 'glock' : 'usp');
-      this.refill(p);
-      const list = (this.mode.bomb ? this.map.bombSpawns : this.map.spawns)[sd];
-      this.place(c, list[count[sd]++ % list.length]);
-      p.slot = bestSlot(p); p.nade = ''; equip(p);
-      p.bomb = false; c.bought = [];
-      c.brain?.onRound?.(this, c);
-    }
+    for (const c of this.clients.values()) c.p.pos = v3(0, -99, 0);
+    for (const c of this.clients.values()) this.enter(c);
     if (this.mode.bomb) {
       const at = [...this.clients.values()].filter((c) => this.side(c.p.team) === 0);
       if (at.length) { at[Math.floor(this.rand() * at.length)].p.bomb = true; this.bomb.state = 'carried'; }
     }
-    this.setPhase('freeze', this.mode.freeze);
+    this.setPhase('freeze', this.mode.bomb && !this.free ? 6 : this.mode.freeze);
+  }
+
+  /** Entra na rodada: arma inicial, munição cheia e um lugar livre na base. */
+  private enter(c: Client): void {
+    const p = c.p, sd = this.side(p.team);
+    if (!p.alive) { p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = p.zeus = false; p.nades = noNades(); }
+    if (this.free) this.outfit(c);
+    if (!p.guns[1]) p.guns[1] = makeGun(this.mode.bomb && sd === 0 ? 'glock' : 'usp');
+    this.refill(p); this.place(c, this.seat(sd, c));
+    p.slot = bestSlot(p); p.nade = ''; equip(p); p.bomb = false; c.bought = [];
+    c.brain?.onRound?.(this, c);
+  }
+  /** Primeiro nascimento vago; com mais gente que lugares marcados, abre espaço ao lado deles. */
+  private seat(sd: number, c: Client): Spawn {
+    const list = (this.mode.bomb ? this.map.bombSpawns : this.map.spawns)[sd], busy = [...this.clients.values()].filter((o) => o !== c && o.p.alive).map((o) => o.p.pos), open = (x: number, z: number) => busy.every((q) => Math.hypot(q.x - x, q.z - z) > 0.95);
+    const k = list.find((s) => open(s.x, s.z)); if (k) return k;
+    for (let r = 1; r < 8; r++) for (let i = 0; i < 16; i++) {
+      const s = list[0], a = (i / 16) * Math.PI * 2, x = s.x + Math.cos(a) * r * 1.1, z = s.z + Math.sin(a) * r * 1.1, h = v3(x, s.y + 0.05 + STAND_H / 2, z); if (!open(x, z) || this.world.sweep(h, h, HULL * 1.1, STAND_H / 2, HULL * 1.1).startSolid || !this.world.clear(v3(s.x, s.y + 0.6, s.z), v3(x, s.y + 0.6, z)) || this.world.ground(v3(x, s.y + 0.3, z), 1).fraction === 1) continue;
+      return { x, y: s.y, z, yaw: s.yaw };
+    }
+    return list[Math.floor(this.rand() * list.length)];
   }
 
   /** Kit completo de graça: armas escolhidas, colete, capacete e, na defesa, o kit de desarme. */
@@ -356,8 +394,9 @@ export class Match {
       if (this.phase !== 'over' || this.clients.size < 2) return;
       this.rematch.add(id);
       // com muita gente ninguém espera todos: o primeiro pedido recomeça
-      if (this.mode.size > 2 || [...this.clients.values()].every((o) => o.brain || this.rematch.has(o.p.id))) this.begin();
-    } else if (v.a === 'chat') {
+      if (this.clients.size > 2 || [...this.clients.values()].every((o) => o.brain || this.rematch.has(o.p.id))) this.begin();
+    } else if (v.a === 'team') this.switchTeam(id);
+    else if (v.a === 'chat') {
       const text = String(v.text).slice(0, 120).trim();
       if (text) this.emit({ k: 'chat', p: id, text });
     }
@@ -811,7 +850,7 @@ export class Match {
   info(): MatchInfo {
     return {
       phase: this.phase, mode: this.mode.id, round: this.round, score: [...this.score], target: this.target, time: this.time, phaseEnd: this.phaseEnd,
-      sides: [...this.sides], bomb: this.bomb, act: this.act, winner: this.winner, again: [...this.rematch], ready: [...this.ready], lossStreak: [...this.lossStreak], free: this.free,
+      sides: [...this.sides], bomb: this.bomb, act: this.act, winner: this.winner, again: [...this.rematch], ready: [...this.ready], lossStreak: [...this.lossStreak], free: this.free, slots: [...this.slots],
     };
   }
 

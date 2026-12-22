@@ -3,7 +3,7 @@ import { HULL, STAND_H } from '../constants.ts';
 import { World } from '../world.ts';
 import { MapBuilder, type GameMap, type Site, type Spawn, type Theme } from './builder.ts';
 
-const CELL = 2;
+export const CELL = 2;
 /** Lê as marcas da planta. s: mata-mata, T/C: ataque e defesa, k/K: caixa simples e pilha, B: barril, Y/L: palmeira e poste. */
 function marks(b: MapBuilder, rows: string[], tint: number): { dm: Spawn[]; T: Spawn[]; C: Spawn[] } {
   const W = rows[0].length, H = rows.length, at = (c: number, r: number): [number, number] => [(c + 0.5 - W / 2) * CELL, (r + 0.5 - H / 2) * CELL], out = { dm: [] as Spawn[], T: [] as Spawn[], C: [] as Spawn[] };
@@ -34,9 +34,9 @@ function marks(b: MapBuilder, rows: string[], tint: number): { dm: Spawn[]; T: S
   return out;
 }
 /** Tira os nascimentos que caíram dentro de peças colocadas à mão. */
-function free(b: MapBuilder, list: Spawn[]): Spawn[] { const w = new World(b.solids); return list.filter((s) => { const c = v3(s.x, 0.02 + STAND_H / 2, s.z); return !w.sweep(c, c, HULL * 1.4, STAND_H / 2, HULL * 1.4).startSolid; }); }
+export function free(b: MapBuilder, list: Spawn[]): Spawn[] { const w = new World(b.solids); return list.filter((s) => { const c = v3(s.x, 0.02 + STAND_H / 2, s.z); return !w.sweep(c, c, HULL * 1.4, STAND_H / 2, HULL * 1.4).startSolid; }); }
 /** Janelas e portas nas fachadas das letras dadas, só enfeite. */
-function facades(b: MapBuilder, rows: string[], letters: string, color: number, y = 2.7, awn = 0): void {
+export function facades(b: MapBuilder, rows: string[], letters: string, color: number, y = 2.7, awn = 0): void {
   const W = rows[0].length, H = rows.length, solid = (c: number, r: number) => /[#a-e]/.test(rows[r]?.[c] ?? '#');
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (letters.includes(rows[r][c])) for (const [dx, dz, rot] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]] as const) {
     if (solid(c + dx, r + dz) || (c * 5 + r * 3) % 4 > 1) continue;
@@ -46,7 +46,7 @@ function facades(b: MapBuilder, rows: string[], letters: string, color: number, 
   }
 }
 /** Retângulo de células (coluna, linha), inclusive, em metros. */
-const site = (rows: string[], name: 'A' | 'B', c0: number, r0: number, c1: number, r1: number): Site =>
+export const site = (rows: string[], name: 'A' | 'B', c0: number, r0: number, c1: number, r1: number): Site =>
   ({ name, x0: (c0 - rows[0].length / 2) * CELL, z0: (r0 - rows.length / 2) * CELL, x1: (c1 + 1 - rows[0].length / 2) * CELL, z1: (r1 + 1 - rows.length / 2) * CELL, y: 0 });
 
 const base = (rows: string[]): Pick<GameMap, 'kind' | 'bounds'> => { const x = rows[0].length - 2, z = rows.length - 2; return { kind: 'grande', bounds: [-x, -z, x, z] }; };

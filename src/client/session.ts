@@ -1,11 +1,10 @@
 import { DT } from '../shared/constants.ts';
 import { clamp, len, sub, v3, type Vec3 } from '../shared/math.ts';
 import { stepPlayer, type Cmd, type PlayerState } from '../shared/player.ts';
-import { Match, smoked, type Client } from '../shared/match.ts';
+import { MAX_TEAM, Match, smoked, type Client } from '../shared/match.ts';
 import { MODES, type ModeDef, type ModeId } from '../shared/modes.ts';
 import { World } from '../shared/world.ts';
-import { Nav } from '../shared/nav.ts';
-import { Bot, botName, type Difficulty } from '../shared/bot.ts';
+import { botName, type Difficulty } from '../shared/skills.ts';
 import type { GameMap } from '../shared/maps/builder.ts';
 import { slim, unslim, type ClientAction, type GameEvent, type Snapshot } from '../shared/protocol.ts';
 import { Dummy } from '../shared/train.ts';
@@ -39,46 +38,68 @@ export abstract class Session {
   leave(): void { /* nada a fechar */ }
 }
 
+/** Bots, árvore de comportamento e malha de navegação ficam num pacote à parte, baixado antes da primeira partida com eles. */
+type Ai = Pick<typeof import('../shared/bot.ts'), 'Bot' | 'warm'> & Pick<typeof import('../shared/nav.ts'), 'navFor'>;
+let ai: Ai | null = null, coming: Promise<void> | null = null;
+export const loadBots = (): Promise<void> => (coming ??= (async () => { const [a, b] = await Promise.all([import('../shared/bot.ts'), import('../shared/nav.ts')]); await b.initNav(); ai = { Bot: a.Bot, warm: a.warm, navFor: b.navFor }; })().catch((e: unknown) => { coming = null; throw e; }));
+
+export interface MatchSetup { slots?: [number, number]; target?: number; /** Bots ocupam as vagas sem gente. */ bots?: boolean }
 interface Guest { c: Client; wire: Wire; heard: number; pingAt: number }
 
 /** Partida rodando aqui: sozinho com bots ou como anfitrião de uma sala. Bots ocupam as vagas do modo. */
 export class LocalSession extends Session {
   readonly online: '' | 'host';
   match: Match;
-  private self: Client; private guests: Guest[] = []; private nav: Nav | null = null; private diff: Difficulty; private seed = (Math.random() * 1e9) | 0; private economy: boolean;
+  private self: Client; private guests: Guest[] = []; private bots: boolean; private diff: Difficulty; private seed = (Math.random() * 1e9) | 0; private economy: boolean;
 
-  constructor(map: GameMap, mode: ModeId, o: { name: string; economy: boolean; diff?: Difficulty; guest?: { name: string; wire: Wire }; /** Sala aberta mesmo sem ninguém ainda. */ room?: boolean }) {
-    super(map, mode); this.online = o.guest || o.room ? 'host' : ''; this.diff = o.diff ?? 'medio'; this.economy = o.economy;
-    this.match = new Match({ map, mode, world: this.world, seed: this.seed, economy: o.economy }); this.self = this.match.addPlayer(o.name, 0);
+  constructor(map: GameMap, mode: ModeId, o: { name: string; economy: boolean; diff?: Difficulty; guest?: { name: string; wire: Wire }; /** Sala aberta mesmo sem ninguém ainda. */ room?: boolean } & MatchSetup) {
+    super(map, mode); this.online = o.guest || o.room ? 'host' : ''; this.diff = o.diff ?? 'medio'; this.economy = o.economy; 
+    this.match = new Match({ map, mode, world: this.world, seed: this.seed, economy: o.economy, slots: o.slots && [...o.slots], target: o.target }); this.bots = o.bots ?? !(this.online && this.match.slots[0] + this.match.slots[1] === 2);
+    this.self = this.match.addPlayer(o.name, 0); if (this.bots && ai && !this.mode.train) ai.warm(ai.navFor(map, this.world), this.match);
     if (o.guest) this.join(o.guest.name, o.guest.wire); this.fill();
     this.pull(); this.prevMe = this.me; this.from = this.to;
   }
   get rt(): number { return this.match.tickN; }
   private side(t: number): Client[] { return [...this.match.clients.values()].filter((c) => c.p.team === t); }
-  /** Completa as vagas com bots, ou ajusta a quantidade de alvos do treino. */
+  /** Só dois lugares e nenhum bot: a sala fecha quando um sai. */
+  private get duel(): boolean { return !this.bots && this.match.slots[0] + this.match.slots[1] === 2; }
+  private add(t: number): void { const M = this.match; M.addPlayer(botName([...M.clients.values()].map((c) => c.p.name)), t, new ai!.Bot(ai!.navFor(this.map, this.world), this.diff, ++this.seed)); }
+  /** Completa as vagas com bots, tira os que sobram, ou ajusta a quantidade de alvos do treino. */
   fill(): void {
-    const M = this.match, S = this.mode.size;
+    const M = this.match; if (this.closed) return;
     if (this.mode.train) { const l = this.side(1); for (let i = l.length; i < M.train.count; i++) M.addPlayer('Alvo', 1, new Dummy(++this.seed)); for (const c of l.slice(M.train.count)) M.removePlayer(c.p.id); return; }
-    if (S === 2 && this.online) return;
-    for (const t of [0, 1]) for (let n = this.side(t).length; n < S / 2; n++) M.addPlayer(botName([...M.clients.values()].map((c) => c.p.name)), t, new Bot((this.nav ??= new Nav(this.world, this.map)), this.diff, ++this.seed));
+    if (!ai) { if (this.bots) void loadBots().then(() => this.fill(), () => {}); return; }
+    for (const t of [0, 1]) {
+      const l = this.side(t), extra = l.filter((c) => c.brain).slice(0, Math.max(0, l.length - M.slots[t])); for (const c of extra) M.removePlayer(c.p.id);
+      if (this.bots) for (let n = l.length - extra.length; n < M.slots[t]; n++) this.add(t);
+    }
   }
-  get full(): boolean { return this.guests.length + 1 >= this.mode.size; }
-  /** Alguém entrou: no mata-mata, a qualquer momento, no lugar de um bot da equipe com menos gente. */
+  /** Botões do placar: mais um ou menos um bot na equipe. */
+  private bot(t: number, n: 1 | -1): void {
+    const M = this.match, l = this.side(t), b = l.find((c) => c.brain && !c.p.alive) ?? l.find((c) => c.brain); if (!this.mode.custom && !this.mode.dm || this.mode.train) return;
+    if (n > 0) { if (l.length >= MAX_TEAM) return; M.slots[t] = Math.max(M.slots[t], l.length + 1); if (ai) this.add(t); else void loadBots().then(() => { if (!this.closed && this.side(t).length < M.slots[t]) this.add(t); }, () => {}); }
+    else if (b && l.length > 1) { M.slots[t] = Math.max(1, l.length - 1); M.removePlayer(b.p.id); }
+  }
+  get full(): boolean { const s = this.match.slots; return this.guests.length + 1 >= (this.mode.custom && !this.duel ? MAX_TEAM * 2 : s[0] + s[1]); }
+  /** Alguém entrou, a qualquer momento, no lugar de um bot. Equipes de tamanhos diferentes: fica com o anfitrião enquanto couber; iguais: equilibra. */
   join(name: string, w: Wire): void {
-    const M = this.match, people = (t: number) => this.side(t).filter((c) => !c.brain).length, t = this.mode.size === 2 || people(1) <= people(0) - 1 ? 1 : 0, bot = this.side(t).find((c) => c.brain);
-    const c = M.addPlayer(name, t), id = c.p.id, g: Guest = { c, wire: w, heard: performance.now(), pingAt: 0 }; if (bot && this.side(t).length > this.mode.size / 2) M.removePlayer(bot.p.id); this.guests.push(g);
+    const M = this.match, people = (t: number) => this.side(t).filter((c) => !c.brain).length, room = (t: number) => people(t) < M.slots[t], mine = this.self.p.team, even = M.slots[0] === M.slots[1];
+    // sala livre com todas as vagas tomadas por gente: abre mais uma na equipe menor
+    if (!room(0) && !room(1)) M.slots[M.slots[0] <= M.slots[1] ? 0 : 1]++;
+    const t = !room(1 - mine) || room(mine) && (even ? people(mine) <= people(1 - mine) : true) ? mine : 1 - mine, bot = this.side(t).find((c) => c.brain && !c.p.alive) ?? this.side(t).find((c) => c.brain);
+    const c = M.addPlayer(name, t), id = c.p.id, g: Guest = { c, wire: w, heard: performance.now(), pingAt: 0 }; if (bot && this.side(t).length > M.slots[t]) M.removePlayer(bot.p.id); this.guests.push(g);
     w.rel(pack({ t: 'go', v: NET_VERSION, map: this.map.id, mode: this.mode.id, economy: this.economy, snap: M.snapshot(id) }));
     w.onmsg = (s) => {
       const m = unpack<ToHost>(s); if (!m) return; g.heard = performance.now();
-      if (m.t === 'c') M.pushCmds(id, cleanCmds(m.c)); else if (m.t === 'a') { const a = cleanAction(m.a); if (a) M.action(id, a); }
+      if (m.t === 'c') M.pushCmds(id, cleanCmds(m.c)); else if (m.t === 'a') { const a = cleanAction(m.a); if (a && a.a !== 'restart' && a.a !== 'bot') { M.action(id, a); if (a.a === 'team') this.fill(); } }
       else if (m.t === 'o' && typeof m.s === 'number') c.ping = clamp(Math.round(performance.now() - m.s), 0, 999);
     };
     w.onclose = () => this.drop(g);
   }
   private pull(): void { this.from = this.to; this.prevMe = this.me; this.snap = this.to = copy(this.match.snapshot(this.self.p.id)); this.me = this.snap.you!; this.queue.push(...this.snap.ev); }
   private drop(g: Guest): void {
-    if (this.closed || !this.guests.includes(g)) return; this.guests = this.guests.filter((x) => x !== g); if (this.mode.size === 2) this.closed = 'saiu';
-    this.match.removePlayer(g.c.p.id); g.wire.close(); if (!this.closed) this.fill();
+    if (this.closed || !this.guests.includes(g)) return; this.guests = this.guests.filter((x) => x !== g); if (this.duel) this.closed = 'saiu';
+    const t = g.c.p.team; if (!this.closed && ai && this.bots) this.add(t); this.match.hold = !this.duel; this.match.removePlayer(g.c.p.id); g.wire.close(); if (!this.closed) this.fill();
   }
 
   step(c: Cmd): void {
@@ -93,7 +114,9 @@ export class LocalSession extends Session {
     });
     for (const g of this.guests) if (now - g.heard > TIMEOUT) this.drop(g);
   }
-  act(a: ClientAction): void { this.match.action(this.self.p.id, a); const f = this.from, p = this.prevMe; this.pull(); this.from = f; this.prevMe = p; }
+  act(a: ClientAction): void {
+    if (a.a === 'bot') this.bot(a.team, a.n); else if (a.a === 'restart') { if (this.side(0).length && this.side(1).length) { this.match.emit({ k: 'restart' }); this.match.begin(); } } else { this.match.action(this.self.p.id, a); if (a.a === 'team') this.fill(); }
+    const f = this.from, p = this.prevMe; this.pull(); this.from = f; this.prevMe = p; }
   override leave(): void { this.closed ||= 'fim'; for (const g of this.guests) g.wire.close(); }
 }
 

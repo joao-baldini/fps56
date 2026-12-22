@@ -1,6 +1,7 @@
 import { v3 } from '../math.ts';
 import type { MatId } from '../materials.ts';
 import { medina, orla, usina } from './big.ts';
+import { ladeira } from './ladeira.ts';
 import { MapBuilder, type GameMap, type Spawn, type Theme } from './builder.ts';
 
 const flip = (s: Spawn): Spawn => ({ x: -s.x, y: s.y, z: -s.z, yaw: s.yaw + Math.PI });
@@ -132,12 +133,12 @@ function treino(): GameMap {
   };
 }
 
-const makers = { poeira, porto, jardim, ringue, medina: () => medina(DAY), usina: () => usina(DAY), orla: () => orla(DAY), treino };
+const makers = { poeira, porto, jardim, ringue, medina: () => medina(DAY), usina: () => usina(DAY), orla: () => orla(DAY), ladeira: () => ladeira(DAY), treino };
 export type MapId = keyof typeof makers;
 export type MapKind = GameMap['kind'];
 /** Mapas de cada tipo; o modo diz qual tipo usa. */
-export const MAPS: Record<MapKind, MapId[]> = { duelo: ['poeira', 'porto', 'jardim', 'ringue'], grande: ['medina', 'usina', 'orla'], treino: ['treino'] };
-export const MAP_IDS: MapId[] = Object.values(MAPS).flat();
+export const MAPS: Record<MapKind, MapId[]> = { duelo: ['poeira', 'porto', 'jardim', 'ringue'], grande: ['medina', 'usina', 'orla'], bomba: ['ladeira', 'medina', 'usina', 'orla'], treino: ['treino'] };
+export const MAP_IDS: MapId[] = [...new Set(Object.values(MAPS).flat())];
 const cache = new Map<string, GameMap>();
 export function getMap(id: string): GameMap {
   if (!Object.hasOwn(makers, id)) throw new Error(`mapa desconhecido: ${id}`);

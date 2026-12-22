@@ -4,12 +4,15 @@ FPS tático de navegador, no espírito do CS:GO.
 
 **Jogar:** https://joao-baldini.github.io/fps56/
 
-- **1v1 online:** um jogador cria a sala, o outro digita o código em "Entrar em uma sala".
+- **Duelo do 1v1 ao 8v8:** escolha quantos jogam em cada equipe e quantas rodadas vencem. Dá para jogar 2 amigos contra 5 bots.
+- **Bomba 5v5:** plantar e desarmar em dois pontos, com economia, troca de lado e bots que jogam em equipe.
+- **Online:** um jogador cria a sala, os outros digitam o código em "Entrar em uma sala".
+- **Placar (Tab):** o botão direito solta o cursor para adicionar ou remover bots, trocar de equipe e reiniciar a partida.
 - **Mata-mata para 12:** 6 contra 6. Crie a sala e passe o código; quem entra ocupa o lugar de um bot, mesmo com a partida andando.
-- **Contra bots:** quatro dificuldades.
+- **Bots:** quatro dificuldades. Andam por malha de navegação, dividem posições, usam granadas, avisam pelo rádio, retomam o ponto e economizam.
 - **Treino:** alvos parados ou em movimento e painéis na parede para ajustar mira, arma na tela e regras. Tem desafio de 60 segundos.
-- **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada e Treino. Colete, capacete e loja são grátis; dá para ligar a economia no menu.
-- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
+- **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapa de Bomba:** Ladeira. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, combate e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
@@ -34,11 +37,15 @@ npm run dev
 | Criar um mapa 1v1 | `src/shared/maps/index.ts` |
 | Criar um mapa grande | `src/shared/maps/big.ts`, desenhado em texto |
 | Mudar o treino | `src/shared/train.ts` e `src/client/trainer.ts` |
+| Mudar o mapa Ladeira | `src/shared/maps/ladeira.ts` |
 | Criar um modo | `src/shared/modes.ts` e `src/shared/match.ts` |
 | Mudar o movimento | `src/shared/move.ts` e `src/shared/cs-movement/` |
 | Mudar as granadas | `src/shared/nades.ts` |
 | Mudar a rede | `src/client/session.ts` e `src/client/net.ts` |
-| Mudar o bot | `src/shared/bot.ts` |
+| Mudar as decisões do bot | `src/shared/bot.ts` (árvore de comportamento) |
+| Mudar as jogadas da equipe | `src/shared/squad.ts` |
+| Mudar a dificuldade dos bots | `src/shared/skills.ts` |
+| Mudar o caminho dos bots | `src/shared/nav.ts` |
 | Mudar a animação de uma faca | `src/client/render/knives.ts` |
 | Mudar um modelo 3D | `src/client/render/weapons.ts` e `character.ts` |
 
@@ -59,6 +66,7 @@ Cada convidado se liga direto ao navegador de quem criou a sala, por WebRTC. O a
 - Movimento: [8liam/cs-movement](https://github.com/8liam/cs-movement), Apache-2.0, em `src/shared/cs-movement`.
 - Padrões de recuo: [RoyZ-iwnl/spray.training](https://github.com/RoyZ-iwnl/spray.training), MIT, em `src/shared/spray`.
 - Facas: [Low Poly Knife Collection](https://sketchfab.com/3d-models/low-poly-knife-collection-000c0c7c9ee740a28469e3c393ae133d), de [BUttERflY_Bee](https://sketchfab.com/BUttERflY_Bee), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: peças separadas, escala e texturas reduzidas. A faca padrão e as animações são do projeto.
+- Bots: [mistreevous](https://github.com/nikkorn/mistreevous), árvore de comportamento, MIT, e [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js), malha de navegação, MIT.
 - Conexão: [PeerJS](https://github.com/peers/peerjs), MIT. Desenho: [three.js](https://threejs.org), MIT.
 
 Projeto de fã, sem ligação com a Valve. Nenhum arquivo do CS:GO é usado.

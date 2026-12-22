@@ -32,6 +32,8 @@ export class Game {
   yaw = 0; pitch = 0; held = 0; paused = true; done = false;
   /** Inimigos à vista agora e o nome de quem está sob a mira. */
   seen = new Set<number>(); aim: { name: string; team: number } | null = null; train: Trainer | null = null;
+  /** Morto na rodada: companheiro que a câmera segue. */
+  watch = -1; focus: Vec3 = v3(); private deadT = 0;
   readonly s: Session; readonly icons: Record<string, string>;
   private pipe: Pipeline; private vm: ViewModel; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
   private acc = 0; private seq = 0; private sel = ''; private tap = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
@@ -72,7 +74,10 @@ export class Game {
     else return false;
     return true;
   }
+  /** Próximo companheiro vivo para assistir. */
+  private follow(d: number): void { const l = this.snap.players.filter((o) => o.alive && o.team === this.me.team && o.id !== this.me.id); if (!l.length) { this.watch = -1; return; } const i = l.findIndex((o) => o.id === this.watch), o = l[(i + d + l.length) % l.length]; this.watch = o.id; this.yaw = o.yaw; this.pitch = -0.12; }
   button(b: number, down: boolean): void {
+    if (down && !this.me.alive && this.watch >= 0) { this.follow(b === 2 ? -1 : 1); return; }
     const f = b === 0 ? Btn.FIRE : b === 2 ? Btn.ALT : 0;
     if (!f || (down && b === 0 && this.press())) return;
     if (down) { this.held |= f; this.tap |= f; } else this.held &= ~f;
@@ -148,7 +153,12 @@ export class Game {
     const S = this.s, s = S.snap, a = clamp(this.acc / DT, 0, 1), p = S.me, q = S.prevMe, m = s.m, w = activeWeapon(p), sp = len2d(p.vel);
     const jump = Math.hypot(p.pos.x - q.pos.x, p.pos.z - q.pos.z) > 1.5 ? 1 : a, P = v3(lerp(q.pos.x, p.pos.x, jump) + S.off.x, lerp(q.pos.y, p.pos.y, jump) + S.off.y, lerp(q.pos.z, p.pos.z, jump) + S.off.z);
     const e = 1 - Math.exp(-dt * 26); this.px += (p.px * VIEW_TRACK - this.px) * e; this.py += (p.py * VIEW_TRACK - this.py) * e; this.shake *= Math.exp(-dt * 4);
-    if (p.alive) {
+    this.focus = p.pos; if (p.alive || !S.mode.rounds || m.phase === 'over') { this.watch = -1; this.deadT = 0; } else if ((this.deadT += dt) > 2.5 && !s.players.some((o) => o.id === this.watch && o.alive)) this.follow(1);
+    const mate = this.watch >= 0 ? this.pup.get(this.watch)?.c.root.position : undefined;
+    if (!p.alive && mate) {
+      const f = dirFrom(this.yaw, this.pitch), o = v3(mate.x, mate.y + 1.55, mate.z); this.focus = o; const c = S.world.sweep(o, mad(o, f, -2.2), 0.15, 0.15, 0.15, false).pos;
+      this.cam.position.set(c.x, c.y, c.z); this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    } else if (p.alive) {
       this.cam.position.set(P.x, P.y + lerp(eyeHeight(q), eyeHeight(p), a), P.z);
       this.cam.rotation.set(this.pitch + this.py * DEG + (Math.random() - 0.5) * this.shake * 0.05, this.yaw - this.px * DEG, 0, 'YXZ');
     } else {

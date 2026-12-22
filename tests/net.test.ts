@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAction, cleanCmds, cleanName, newCode, pack, readCode, unpack, NET_VERSION, type ToGuest, type ToHost } from '../src/shared/net.ts';
-import { GuestSession, LocalSession } from '../src/client/session.ts';
+import { GuestSession, LocalSession, loadBots } from '../src/client/session.ts';
 import type { Wire } from '../src/client/net.ts';
 import { getMap } from '../src/shared/maps/index.ts';
 import { slim, unslim } from '../src/shared/protocol.ts';
 import { Btn, DT } from '../src/shared/constants.ts';
 import type { Cmd } from '../src/shared/player.ts';
 
+await loadBots();
 test('código da sala: aceita minúsculas, traço, espaço e link', () => {
   for (let i = 0; i < 200; i++) { const c = newCode(); assert.equal(readCode(c), c); assert.equal(readCode(` ${c.slice(0, 2).toLowerCase()}-${c.slice(2)} `), c); assert.equal(readCode(`https://x.dev/fps56/?sala=${c}#a`), c); }
   for (const bad of ['', 'ABC', 'ABCDEFG', 'AB1OI']) assert.equal(readCode(bad), '');
@@ -70,4 +71,15 @@ test('mata-mata em sala: gente entra no lugar de bots, o total fica em 12 e a sa
   for (let i = 0; i < 400; i++) turn(); for (const g of gs) { assert.equal(g.closed, ''); assert.equal(g.snap.players.length, 12); assert.ok(h.match.tickN - g.snap.tick < 30, 'atrasado'); }
   gs[0].leave(); gs.shift(); ls.shift(); for (let i = 0; i < 20; i++) turn(); assert.equal(count(), 12); assert.equal(h.closed, ''); assert.equal(humans(0) + humans(1), 3);
   for (let i = gs.length; !h.full; i++) enter(`P${i}`); assert.equal(count(), 12); assert.equal(humans(0) + humans(1), 12); h.leave(); assert.ok(gs.every((g) => g.closed === 'caiu'));
+});
+test('sala 2 contra 5: amigos ficam na sua equipe, só o anfitrião mexe nos bots e qualquer um troca de equipe', () => {
+  const map = getMap('poeira'), h = new LocalSession(map, 'duelo', { name: 'Ana', economy: false, room: true, slots: [2, 5], target: 5 }), side = (t: number) => [...h.match.clients.values()].filter((c) => c.p.team === t), l = link(1, 0);
+  assert.deepEqual([side(0).length, side(1).length], [2, 5]); assert.equal(h.snap.m.target, 5); let go: Extract<ToGuest, { t: 'go' }> | null = null; l.b.onmsg = (s) => { const m = unpack<ToGuest>(s); if (m?.t === 'go') go = m; };
+  h.join('Bia', l.a); for (let i = 0; i < 3; i++) l.tick(); const g = new GuestSession(map, 'duelo', (go as unknown as Extract<ToGuest, { t: 'go' }>).snap, l.b); assert.equal(g.me.team, 0); assert.ok(side(0).every((c) => !c.brain)); assert.ok(!h.full);
+  const turn = () => { for (let i = 0; i < 4; i++) { l.tick(); h.step({ seq: h.match.tickN + 1, b: 0, yaw: 0, pitch: 0, sel: '', rt: h.rt }); } };
+  g.act({ a: 'bot', team: 1, n: 1 }); g.act({ a: 'restart' }); turn(); assert.equal(side(1).length, 5, 'convidado não manda nos bots');
+  h.act({ a: 'bot', team: 0, n: 1 }); assert.deepEqual([side(0).length, side(1).length], [3, 5]); h.act({ a: 'bot', team: 1, n: -1 }); h.act({ a: 'bot', team: 1, n: -1 }); assert.deepEqual([side(0).length, side(1).length], [3, 3]);
+  g.act({ a: 'team' }); turn(); assert.equal(h.match.clients.get(g.me.id)!.p.team, 1); assert.deepEqual([side(0).length, side(1).length], [3, 3]);
+  h.match.score = [3, 1]; h.act({ a: 'restart' }); assert.deepEqual(h.match.score, [0, 0]); assert.equal(h.match.round, 1);
+  g.leave(); turn(); assert.deepEqual([side(0).length, side(1).length], [3, 3]); assert.equal(h.closed, ''); for (let i = 0; i < 20; i++) h.act({ a: 'bot', team: 0, n: 1 }); assert.equal(side(0).length, 8);
 });

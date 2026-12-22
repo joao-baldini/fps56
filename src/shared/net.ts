@@ -4,7 +4,7 @@ import { WEAPONS, GEAR } from './weapons.ts';
 import { knifeId } from './knives.ts';
 
 /** Muda quando a simulação ou o formato das mensagens mudam: versões diferentes não jogam juntas. */
-export const NET_VERSION = 5;
+export const NET_VERSION = 6;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LEN = 5;
 
@@ -48,7 +48,8 @@ export function cleanCmds(list: unknown): Cmd[] {
 export function cleanAction(a: unknown): ClientAction | null {
   const v = a as { a?: string; item?: unknown } | null;
   if (!v) return null;
-  if (v.a === 'drop' || v.a === 'ready' || v.a === 'rematch') return { a: v.a };
+  if (v.a === 'drop' || v.a === 'ready' || v.a === 'rematch' || v.a === 'team' || v.a === 'restart') return { a: v.a };
+  if (v.a === 'bot') { const { team, n } = v as { team?: unknown; n?: unknown }; return (team === 0 || team === 1) && (n === 1 || n === -1) ? { a: 'bot', team, n } : null; }
   if (v.a === 'knife') return { a: 'knife', item: knifeId(v.item) };
   if ((v.a === 'buy' || v.a === 'sell') && typeof v.item === 'string' && (Object.hasOwn(WEAPONS, v.item) || GEAR.some((g) => g.id === v.item))) return { a: v.a, item: v.item };
   return null;
