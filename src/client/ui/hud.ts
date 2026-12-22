@@ -104,7 +104,8 @@ export class Hud {
       const meter = (n:number, title:string, path:string) =>
         `<span class="meter ${n<30 && title==='Vida'?'low':''}" aria-label="${title} ${n}"><svg viewBox="0 0 24 24"><path fill="currentColor" d="${path}"/></svg>${n}<i><b style="width:${Math.max(0,Math.min(100,n))}%"></b></i></span>`;
       this.set('vit', meter(v.hp,'Vida','M9 2h6v7h7v6h-7v7H9v-7H2V9h7z') +
-        meter(v.armor,v.helmet?'Colete e capacete':'Colete',v.helmet?'M2 13Q2 2 12 2T22 13H9v8H4v-8z':'M3 5l9-3 9 3v6q0 6-9 11-9-5-9-11z'));
+        meter(v.armor,v.helmet?'Colete e capacete':'Colete',v.helmet?'M2 13Q2 2 12 2T22 13H9v8H4v-8z':'M3 5l9-3 9 3v6q0 6-9 11-9-5-9-11z') +
+        (v.kit ? '<span title="Kit de desarme" style="color:#9edbff">KIT</span>' : ''));
     } else this.set('vit', `<span><span class="big ${v.hp < 30 ? 'low' : ''}">${v.hp}</span> <small>vida</small></span><span><span class="big">${v.armor}</span> <small>colete${v.helmet ? ' + capacete' : ''}</small></span>`);
     this.set('ammo', `<small>${esc(w.name)}${v.reloadEnd ? ', recarregando' : gun?.alt ? (w.alt === 'burst' ? ', rajada' : ', sem silenciador') : ''}</small><br>${gun ? `<span class="big">${G.s.mode.practice ? '∞' : gun.mag}</span>${G.s.mode.practice ? '' : ` <span class="res">/ ${G.s.mode.rounds ? gun.res : '∞'}</span>`}` : w.cls === 'nade' && v.nade ? `<span class="big">${G.s.mode.practice ? '∞' : v.nades[v.nade]}</span>` : v.slot === 5 ? '<span class="big">1</span>' : '<span class="big">–</span>'}`);
     const tag = (a: string) => keyName(keysOf(a).find(Boolean) ?? ''), id = activeId(p), it = (k: string, i: string, on: boolean, n = 1) => `<div class="plate ${on ? 'on' : ''}">${n > 1 ? n + '×' : ''}<img src="${i === 'knife' ? this.pic(v.knife) : G.icons[i]}" alt="${esc(WEAPONS[i]?.name ?? 'Bomba')}"> ${k}</div>`;

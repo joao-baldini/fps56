@@ -1,4 +1,5 @@
 import { rival } from '../shared/modes.ts';
+import { Kit } from './render/kit.ts';
 import { StairCamera } from './stairCamera.ts';
 import * as THREE from 'three';
 import { Btn, DT, RUN_SPEED, VIEW_TRACK } from '../shared/constants.ts';
@@ -249,7 +250,12 @@ export class Game {
       for (const t of list) { let o = pool.get(t.id); if (!o) { o = make(t); pool.set(t.id, o); this.scene.add(o); } move(t, o); }
       for (const [i, o] of pool) if (!list.some((t) => t.id === i)) { this.scene.remove(o); pool.delete(i); }
     };
-    sync(to.drops, this.drops, (d) => { const g = weaponModel(d.gun?.id ?? 'c4', true); g.sil.visible = !d.gun?.alt; return g.root; }, (d, o) => { o.position.set(d.pos.x, d.pos.y + 0.03, d.pos.z); o.rotation.set(0, d.yaw, d.gun ? Math.PI / 2 : 0); });
+    sync(to.drops, this.drops, (d) => {
+      if (d.kit) return new Kit()
+        .box(.32,.11,.22,[0,.055,0],0x29465c,'poly')
+        .box(.26,.012,.045,[0,.115,0],0xe4bd62,'poly')
+        .box(.04,.012,.18,[0,.116,0],0xe4bd62,'poly').build();
+      const g = weaponModel(d.gun?.id ?? 'c4', true); g.sil.visible = !d.gun?.alt; return g.root; }, (d, o) => { o.position.set(d.pos.x, d.pos.y + 0.03, d.pos.z); o.rotation.set(0, d.yaw, d.gun ? Math.PI / 2 : 0); });
     sync(to.nades, this.nades, (n) => weaponModel(n.kind).root, (n, o) => {
       const l = this.s.from.nades.find((x) => x.id === n.id) ?? n, k = this.s.frac, sp = Math.hypot(n.vel.x, n.vel.y, n.vel.z);
       o.position.set(lerp(l.pos.x, n.pos.x, k), lerp(l.pos.y, n.pos.y, k), lerp(l.pos.z, n.pos.z, k)); o.rotation.x += dt * Math.min(9, sp * 1.4); o.rotation.z += dt * Math.min(5, sp);

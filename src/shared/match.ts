@@ -475,11 +475,14 @@ export class Match {
     this.addDrop(g ? { ...g } : null, fwd.pos);
   }
 
-  private addDrop(gun: Gun | null, at: Vec3): void {
+  private addDrop(gun: Gun | null, at: Vec3, kit = false): void {
     const gnd = this.world.sweep(at, v3(at.x, at.y - 30, at.z), 0.1, 0.05, 0.1);
-    if (this.drops.length > 24) this.drops.splice(this.drops.findIndex((d) => d.gun), 1);
-    this.drops.push({ id: this.nextId++, gun, pos: v3(gnd.pos.x, gnd.pos.y - 0.02, gnd.pos.z), yaw: this.rand() * 6.28 });
-    if (!gun) { this.bomb.state = 'dropped'; this.bomb.pos = clone(gnd.pos); }
+    if (this.drops.length >= 25) {
+      const oldest = this.drops.findIndex(d => d.gun);
+      if (oldest >= 0) this.drops.splice(oldest, 1);
+    }
+    this.drops.push({ id: this.nextId++, gun, kit: kit || undefined, pos: v3(gnd.pos.x, gnd.pos.y - 0.02, gnd.pos.z), yaw: this.rand() * 6.28 });
+    if (!gun && !kit) { this.bomb.state = 'dropped'; this.bomb.pos = clone(gnd.pos); }
   }
 
   // ------------------------------------------------------------------- dano
@@ -569,6 +572,10 @@ export class Match {
     if (this.act?.pid === p.id) this.act = null;
     if (!this.mode.ladder && !this.mode.dm && p.guns[0]) this.dropGun(p, p.guns[0]);
     else if (this.mode.rounds && p.guns[1] && WEAPONS[p.guns[1].id].price > 200) this.dropGun(p, p.guns[1]);
+    if (this.mode.bomb && p.kit && this.side(p.team) === 1) {
+      p.kit = false;
+      this.addDrop(null, v3(p.pos.x, p.pos.y + 0.5, p.pos.z), true);
+    }
     if (p.bomb) { p.bomb = false; this.addDrop(null, v3(p.pos.x, p.pos.y + 0.5, p.pos.z)); }
     if (a && a !== v) {
       a.p.kills++; if (o.hs) a.p.hsKills++;
@@ -856,9 +863,20 @@ export class Match {
   private pickup(c: Client, use: boolean): void {
     const p = c.p;
     if ((this.mode.dm && !this.mode.practice) || this.mode.ladder) return;
+    // Coleta independente da troca de arma, inclusive quando os itens se sobrepõem.
+    if (this.mode.bomb && !p.kit && this.side(p.team) === 1) {
+      const i = this.drops.findIndex(d => d.kit && dist(p.pos,d.pos) < 1 &&
+        this.world.clear(v3(p.pos.x,p.pos.y+0.5,p.pos.z),d.pos));
+      if (i >= 0) {
+        p.kit = true;
+        this.drops.splice(i,1);
+        this.emit({ k:'pickup', p:p.id });
+      }
+    }
     let best: DropInfo | null = null, bd = 1.6;
     for (const d of this.drops) {
       const k = dist(p.pos, d.pos);
+      if (d.kit) continue;
       if (!d.gun) {
         if (p.id === this.droppedBy && this.time < this.recoverAt) continue;
         if (k < 1 && this.side(p.team) === 0) { p.bomb = true; this.bomb.state = 'carried'; this.drops = this.drops.filter((x) => x !== d); this.emit({ k: 'pickup', p: p.id }); return; }

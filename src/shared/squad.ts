@@ -97,6 +97,7 @@ export class Squad {
   /** Última posição conhecida de cada adversário; o que um vê todos sabem. */
   intel = new Map<number, Intel>();
   orders = new Map<number, Order>();
+  rescue = -1;
   buy: Buy = 'cheia'; awp = -1;
   private nav: Nav; private team: number; private r: () => number; private round = -1; private next = 0; private radioAt = 0;
   private villa?: VillaPlan;
@@ -149,6 +150,10 @@ export class Squad {
     this.lost = m.score[this.team]; this.round = m.round; this.intel.clear(); this.orders.clear(); this.post.clear(); this.retake = false; this.plantAt = null; this.spots = [];
     const all = this.mates(m), n = all.length, cash = all.reduce((s, c) => s + c.p.money, 0) / Math.max(1, n); this.strength = n;
     const half = m.round === 1 || m.round === m.target; this.buy = m.free ? 'cheia' : half ? 'pistola' : cash >= 3700 ? 'cheia' : m.score[1 - this.team] === m.target - 1 || (cash > 2300 && this.r() < 0.4) ? 'forca' : 'eco';
+    // Escolha antes das compras individuais, mesmo no pistol.
+    const funds = (c:Client) => c.p.money - (c.p.kit ? 0 : 400) - (c.p.nades.smoke ? 0 : 300);
+    this.rescue = m.mode.bomb && m.side(this.team) === 1
+      ? this.bots(m).filter(c => m.free || funds(c)>=0).sort((a,b)=>funds(b)-funds(a))[0]?.p.id ?? -1 : -1;
     const rich = this.bots(m).filter((c) => m.free || c.p.money >= 5800); this.awp = rich.length && this.r() < 0.7 ? this.pick(rich).p.id : -1;
     if (m.mode.bomb && this.tac.sites.length) {
       this.site = this.weigh(this.taste);
@@ -256,8 +261,14 @@ private opening(i: number, s: SiteInfo, e: Entry): Pick<Order, 'smoke' | 'flash'
         const here = bots.filter((c) => dist2d(c.p.pos, b.pos) < 24).length, slack = Math.min(...bots.map((c) => need(c))) + 9; if (here >= Math.min(bots.length, Math.max(2, foes)) || left < slack + 6 || t - b.at > BOMB_TIME * 0.35) { this.retake = true; this.say(m, bots[0], 'Retomada, juntos', 3); }
       }
       if (!can.length && !m.free && foes && m.act?.type !== 'defuse') { bots.forEach((c) => this.set(c, { kind: 'salvar', key: 'salvar', to: this.farthest(b.pos, c.p.pos) })); this.say(m, bots[0], 'Sem tempo, salvando a arma', 8); return; }
-      if (this.villa && this.retake) {
-        this.villa.retake(m,bots,(c,o)=>this.set(c,o));
+      if (this.villa && !this.retake && foes && !m.act) {
+        const court=this.villa.play.courts[b.site==='A'?0:1];
+        bots.forEach((c,i)=>this.set(c,{kind:'juntar',key:'regroup'+i,to:court.recover[i%4],
+          look:[court.entry,court.short],quiet:left>22}));
+        return;
+      }
+      if (this.villa) {
+        this.villa.retake(m,bots,(c,o)=>this.set(c,o),eta,foes);
         return;
       }
       const who = [...bots].sort((x, y) => (eta.get(x)! + need(x)) - (eta.get(y)! + need(y)))[0], human = all.find((c) => !c.brain && m.act?.pid === c.p.id); if (!this.spots.length) this.spots = this.tac.guard(b.pos, s.entries[0] ? this.nav.nodes[s.entries[0].gate].pos : s.center, this.r);

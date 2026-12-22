@@ -48,7 +48,7 @@ export interface MatchInfo {
 
 export interface NadeInfo { id: number; kind: NadeId; pos: Vec3; vel: Vec3 }
 export interface ZoneInfo { id: number; kind: 'smoke' | 'fire'; pos: Vec3; r: number; start: number; end: number }
-export interface DropInfo { id: number; gun: Gun | null; pos: Vec3; yaw: number }
+export interface DropInfo { kit?: boolean; id: number; gun: Gun | null; pos: Vec3; yaw: number }
 
 export type GameEvent =
   | { k: 'shot'; p: number; w: string; o: Vec3; d: Vec3[]; hit: boolean; quiet: boolean; /** Contador de tiros do atirador, para o convidado não repetir o que já previu. */ n: number }

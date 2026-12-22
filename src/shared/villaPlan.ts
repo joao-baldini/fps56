@@ -70,7 +70,7 @@ export class VillaPlan {
   private tapAt = -1;
   private announced = false;
 
-  private play:Play;
+  readonly play:Play;
 
   constructor(round:number, seed:number, play:Play=AZULEJO) {
     this.play = play;
@@ -139,22 +139,30 @@ export class VillaPlan {
   }
 
   // Retomada por dois acessos. Quem tem kit assume o desarme, só o apoio usa a luz.
-  retake(m:Match,bots:Client[],set:(c:Client,o:Order)=>void) {
-    const bomb=m.bomb, a=bomb.site==='A', s=this.play.courts[a?0:1];
-    const cost=(c:Client)=>dist2d(c.p.pos,bomb.pos) - (c.p.kit?11:0);
-    const closest=[...bots].sort((x,y)=>cost(x)-cost(y));
-    const defuser=m.act?.type==='defuse'?m.act.pid:closest[0]?.p.id;
-    const cover=closest.filter(c=>c.p.id!==defuser);
-    for (const c of closest) {
-      if (c.p.id===defuser) {
-        set(c,{kind:'desarmar',key:'kit',to:bomb.pos,check:s.clear,smoke:bomb.pos});
-        continue;
-      }
-      const i=cover.indexOf(c);
-      const dest=s.recover;
-      const utility=i===0 && dist2d(c.p.pos,bomb.pos)>12 ? { flash:s.flash } : {};
-      set(c,{kind:'ir',key:'recover'+i,to:dest[i%4],check:s.clear,look:[bomb.pos,s.entry],...utility});
-    }
+  private assigned = -1;
+  retake(m:Match,bots:Client[],set:(c:Client,o:Order)=>void,eta:Map<Client,number>,foes:number) {
+    const bomb=m.bomb, s=this.play.courts[bomb.site==='A'?0:1], left=bomb.end-m.time;
+    const finish=(c:Client)=>eta.get(c)!+(c.p.kit?5:10);
+    const score=(c:Client)=>finish(c)-(c.p.id===this.assigned?1.5:0)-(foes && c.p.nades.smoke?0.75:0);
+    const ranked=[...bots].sort((a,b)=>score(a)-score(b));
+    const chosen=ranked.find(c=>finish(c)+0.4<left) ?? ranked[0];
+    this.assigned=m.act?.type==='defuse'?m.act.pid:chosen.p.id;
+    const defuser=bots.find(c=>c.p.id===this.assigned);
+    const cover=ranked.filter(c=>c!==defuser);
+    const slack=left-finish(chosen), fighting=foes>0 && !m.act;
+    const smoker=fighting && slack>4 && !m.smokes.some(f=>dist2d(f.pos,bomb.pos)<3)
+      ? [defuser,...cover].find(c=>c && c.p.nades.smoke && dist2d(c.p.pos,bomb.pos)>6 && dist2d(c.p.pos,bomb.pos)<24)
+      : undefined;
+    if (defuser) set(defuser,{kind:'desarmar',key:'kit'+(smoker===defuser)+'-'+(slack>9),to:bomb.pos,
+      quiet:fighting && slack>9,check:s.clear,smoke:smoker===defuser?bomb.pos:undefined});
+    const flasher=fighting && slack>6 && defuser && dist2d(defuser.p.pos,bomb.pos)>11
+      ? cover.find(c=>c!==smoker && c.p.nades.flash && dist2d(c.p.pos,bomb.pos)>12) : undefined;
+    cover.forEach((c,i)=>{
+      const utility=c===smoker?{smoke:bomb.pos}:c===flasher?{flash:s.flash}:{};
+      const angle=i%2?s.entry:s.short;
+      set(c,{kind:'ir',key:'recover'+i+'-'+!!utility.smoke+'-'+!!utility.flash+'-'+!!m.act,
+        to:s.recover[i%4],quiet:fighting && slack>10 && i>0,check:s.clear,look:[angle,...s.after],...utility});
+    });
   }
 
   get crossfire():boolean { return this.style===0 || this.style===3; }
@@ -255,7 +263,7 @@ export class VillaPlan {
       }
       const s=(this.play.defense??defense)[k];
       const look=j===0 ? [...s.lane,...s.link] : [...s.link,...s.lane];
-      const period=21+variant%11;
+      const period=12+variant%9;
       // Deslocamento individual, sem trocar de canto no meio do contato.
       if (!pressure[k] && k!==this.rotated && elapsed > (this.nextMove.get(c.p.id) ?? period)) {
         this.shift.set(c.p.id, 1+(this.shift.get(c.p.id)??0));

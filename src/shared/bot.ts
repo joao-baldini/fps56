@@ -84,6 +84,10 @@ export class Bot implements Brain {
   private shop(m: Match, c: Client): void {
     this.bought = true; if (m.free || m.mode.ladder) return;
     const p = c.p, q = this.squad, atk = m.side(p.team) === 0, buy = (i: string) => m.buy(c, i), kit = () => { if (m.mode.bomb && !atk) buy('kit'); }, nades = (keep: number) => { for (const n of ['smoke', 'flash', atk ? 'molotov' : 'inc', 'he']) if (p.money > keep + 600 && this.r() < this.sk.nade + 0.25) buy(n); };
+    if (!atk && p.id===q.rescue) {
+      if (!p.kit) buy('kit');
+      if (!p.nades.smoke) buy('smoke');
+    }
     if (!atk && (m.map.id==='azulejo'||m.map.play?.defense)) {
       const item=q.orders.get(p.id)?.priority;
       // Reserve o rifle no armado. Evite deixar dois defensores sem colete no pistol.
@@ -198,6 +202,7 @@ export class Bot implements Brain {
 
   /** Começa a calcular um arremesso; o cálculo é diluído, um ângulo por tick, com o bot parado. */
   private nade(kinds: NadeId[], at: Vec3, tag: string, hold = false): boolean {
+    if (this.p.id===this.squad.rescue && this.m.bomb.state!=='planted' && kinds[0]==='smoke') return false;
     if (this.used.has(tag)) return false; const kind = kinds.find((k) => this.p.nades[k] > 0), d = dist2d(at, this.p.pos); if (!kind || d < (kind==='smoke'?5:7) || d > 36) return false;
     if ((kind==='inc'||kind==='he'||kind==='molotov') && [...this.m.clients.values()].some(c=>
       !rival(this.m.mode,c.p,this.p) && c.p.alive && dist2d(c.p.pos,at)<5.5)) return false;
@@ -337,7 +342,7 @@ export class Bot implements Brain {
   /** Vai até o posto e vigia dali: olha para a entrada, alternando com as outras que enxerga. */
   Ocupar(): State {
     const { p, t, w } = this, o = this.order()!; this.utility(o); if (this.TemArremesso()) return OK;
-    if (!this.travel(o)) { const near = dist2d(p.pos, o.to) < 16; if (o.quiet && near && this.m.phase === 'live' && this.r() < 1.1 * this.sk.mind) this.b |= Btn.WALK; this.b |= this.follow(); this.gaze(o); this.run(o); return OK; }
+    if (!this.travel(o)) { this.b |= this.follow(); this.gaze(o); this.run(o); return OK; }
     this.b |= this.brake(); if (this.calc) this.compute();
     if (o.key.startsWith('guard-')) {
       // Só mantenha pixels visíveis a partir dos olhos atuais, inclusive após um strafe.
@@ -363,9 +368,9 @@ export class Bot implements Brain {
     const k = this.known && t - this.knownAt < 5 && (!o.key.startsWith('guard-') || this.m.world.clear(this.eye,head(this.known))) ? (this.m.world.clear(this.eye, head(this.known)) ? head(this.known) : this.toward(this.known)) : this.lookAt; if (k) this.want ??= anglesTo(this.eye, k); this.speed = 0.7;
     if ((o.kind === 'segurar' || o.kind === 'ir') && !this.calc && !this.ready.length && !o.key.startsWith('cais') && !o.key.startsWith('villa') && !this.crouchFight && !p.zoom) {
       if (t>this.peekAt+1.1) {
-        this.peekAt=t+0.65+this.r()*2.4;
+        this.peekAt=t+0.35+this.r()*1.45;
         this.peekDir=this.r()<0.5?-1:1;
-        this.peekLength=0.16+this.r()*0.17;
+        this.peekLength=0.22+this.r()*0.2;
       }
       const cycle=t-this.peekAt;
       const sign=cycle<0?0:cycle<this.peekLength?this.peekDir:cycle>0.55 && cycle<0.55+this.peekLength?-this.peekDir:0;
@@ -400,7 +405,12 @@ export class Bot implements Brain {
   Desarmar(): State {
     const { m, p } = this, b = m.bomb; if (b.state !== 'planted') return State.FAILED; const o = this.order()!;
     if (dist(p.pos, b.pos) < 1.5) { const mine = m.act?.pid === p.id, rush = b.end - this.t < (p.kit ? 5 : 10) + 2.5; if (m.act && !mine) return this.Ocupar(); if (mine || rush || this.lost > 0.6) return this.UsarBomba(); }
-    if (dist2d(p.pos, b.pos) > 7) this.utility(o); if (this.TemArremesso()) return OK; this.travel(o); this.b |= this.follow(); this.gaze(o); return OK;
+    // Se a primeira trajetória bateu no teto, tente uma vez de mais perto.
+    const range=dist2d(p.pos,b.pos);
+    if (range>6 && o.smoke && !m.smokes.some(s=>dist2d(s.pos,b.pos)<3))
+      this.utility(range<9 ? {...o,key:o.key+'-perto'} : o);
+    if (this.TemArremesso()) return OK;
+    this.travel(o); this.b |= this.follow(); this.gaze(o); return OK;
   }
 
   /** Duelo: avança por uma rota, para em coberturas e fecha em quem for visto. */
@@ -444,6 +454,17 @@ export class Bot implements Brain {
 
     if (!see) this.burst = 0;
     this.tree.step();
+    // Caminhada contínua na aproximação. Contato, fuga e relógio curto têm prioridade.
+    const task=this.order();
+    if (m.mode.bomb && task && !see && !this.throwing && !this.calc && p.onGround &&
+        this.lost>1 && t-this.hurtAt>2 && c.blindUntil<t && !(this.b & (Btn.JUMP|Btn.USE|Btn.FIRE)) &&
+        !m.fires.some(f=>dist2d(p.pos,f.pos)<f.r+1)) {
+      const d=dist2d(p.pos,task.to), planted=m.bomb.state==='planted';
+      const time=planted ? m.bomb.end-t-(p.kit?5:10) : m.phaseEnd-t-5;
+      const adjust=task.key.startsWith('guard-') && t-m.liveAt>12 && d<6 && !task.key.includes('pair');
+      const flank=task.key.startsWith('villa') && task.kind==='juntar' && (p.id+m.round)%3===0;
+      if (time>7+d/2 && (adjust || (task.quiet && d<12) || (flank && d<7))) this.b|=Btn.WALK;
+    }
 
     if (!see && !this.throwing) {
       // arma certa na mão, recarga quando não há ninguém por perto e luneta fechada para andar
