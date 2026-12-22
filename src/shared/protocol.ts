@@ -11,10 +11,11 @@ export interface PublicPlayer {
   id: number; name: string; team: number; bot: boolean; alive: boolean;
   pos: Vec3; vel: Vec3; yaw: number; pitch: number; crouch: number; ground: boolean; blinded: boolean;
   w: string; /** Aparência da faca. */ knife: string; /** Silenciador fora ou rajada ligada. */ alt: boolean; shots: number; reloading: boolean; zoom: number; pin: number; using: boolean; bomb: boolean; helmet: boolean; armor: boolean;
+  /** Vida, colete, munição e coice da mira, para quem assiste; zerados nos adversários. */ hp: number; ap: number; mag: number; res: number; px: number; py: number;
   kills: number; deaths: number; level: number; prot: boolean; ping: number;
 }
 
-const PUBLIC = ['id', 'name', 'team', 'bot', 'alive', 'yaw', 'pitch', 'crouch', 'ground', 'blinded', 'w', 'knife', 'alt', 'shots', 'reloading', 'zoom', 'pin', 'using', 'bomb', 'helmet', 'armor', 'kills', 'deaths', 'level', 'prot', 'ping'] as const;
+const PUBLIC = ['id', 'name', 'team', 'bot', 'alive', 'yaw', 'pitch', 'crouch', 'ground', 'blinded', 'w', 'knife', 'alt', 'shots', 'reloading', 'zoom', 'pin', 'using', 'bomb', 'helmet', 'armor', 'hp', 'ap', 'mag', 'res', 'px', 'py', 'kills', 'deaths', 'level', 'prot', 'ping'] as const;
 /** Jogadores sem os nomes dos campos: com 12 na sala, um terço do tamanho. */
 export const slim = (l: PublicPlayer[]): unknown[][] => l.map((p) => [p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, ...PUBLIC.map((k) => (typeof p[k] === 'boolean' ? +p[k] : p[k]))]);
 const FLAG = new Set<string>(['bot', 'alive', 'ground', 'blinded', 'alt', 'reloading', 'using', 'bomb', 'helmet', 'armor', 'prot']);

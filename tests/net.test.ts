@@ -7,6 +7,7 @@ import { readyMap } from './malha.ts';
 import { slim, unslim } from '../src/shared/protocol.ts';
 import { Btn, DT } from '../src/shared/constants.ts';
 import type { Cmd } from '../src/shared/player.ts';
+import { Match } from '../src/shared/match.ts';
 
 await loadBots();
 test('código da sala: aceita minúsculas, traço, espaço e link', () => {
@@ -100,4 +101,10 @@ test('Bomba 5v5 mantém o convidado com o anfitrião, preserva o quinteto e entr
   for(let i=0;i<4;i++) l.tick();
   assert.ok(m.snapshot(h.me.id).ev.some(e=>e.k==='chat' && e.text==='vamos B' && e.p===guest.p.id));
   h.leave();
+});
+
+test('quem assiste recebe vida e munição dos companheiros, nunca dos adversários', () => {
+  const m = new Match({ map: readyMap('poeira'), mode: 'duelo', seed: 3, slots: [2, 2] }), a = m.addPlayer('A', 0), b = m.addPlayer('B', 0), c = m.addPlayer('C', 1);
+  for (let i = 0; i < 20; i++) m.tick(); b.p.hp = 61; c.p.hp = 42; const s = unslim(slim(m.snapshot(a.p.id).players))!, by = (id: number) => s.find((p) => p.id === id)!;
+  assert.equal(by(b.p.id).hp, 61); assert.equal(by(c.p.id).hp, 0); assert.equal(by(c.p.id).mag, 0);
 });

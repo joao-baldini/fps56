@@ -943,11 +943,11 @@ export class Match {
     const me = this.clients.get(id);
     const players: PublicPlayer[] = [];
     for (const c of this.clients.values()) {
-      const p = c.p;
+      const p = c.p, ally = !me || p.team === me.p.team, g = ally ? activeGun(p) : null;
       players.push({
         id: p.id, name: p.name, team: p.team, bot: p.bot, alive: p.alive, pos: p.pos, vel: p.vel, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch,
         ground: p.onGround, blinded: c.blindUntil > this.time, w: activeId(p), knife: p.knife, alt: !!activeGun(p)?.alt, shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
-        bomb: p.bomb, helmet: p.helmet, armor: p.armor > 0, kills: p.kills, deaths: p.deaths, level: p.level, prot: this.time < c.protUntil, ping: c.ping,
+        bomb: p.bomb, helmet: p.helmet, armor: p.armor > 0, hp: ally ? p.hp : 0, ap: ally ? p.armor : 0, mag: g?.mag ?? 0, res: g?.res ?? 0, px: ally ? p.px : 0, py: ally ? p.py : 0, kills: p.kills, deaths: p.deaths, level: p.level, prot: this.time < c.protUntil, ping: c.ping,
       });
     }
     const ev = me?.outbox ?? [];

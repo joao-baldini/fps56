@@ -16,6 +16,7 @@ import type { Pipeline } from './render/pipeline.ts';
 import { Hud } from './ui/hud.ts';
 import { settings } from './settings.ts';
 import { actionOf, btnOf } from './binds.ts';
+import { Eyes } from './eyes.ts';
 import { sound } from './audio.ts';
 import { LocalSession, type Session } from './session.ts';
 import { Trainer } from './trainer.ts';
@@ -31,8 +32,8 @@ export class Game {
   yaw = 0; pitch = 0; held = 0; paused = true; /** Placar aberto: o minimapa vira o mapa completo. */ board = false; done = false;
   /** Inimigos à vista agora e o nome de quem está sob a mira. */
   seen = new Set<number>(); aim: { name: string; team: number } | null = null; train: Trainer | null = null;
-  /** Morto na rodada: companheiro que a câmera segue. */
-  watch = -1; focus: Vec3 = v3(); private deadT = 0;
+  /** Morto na rodada: companheiro assistido, pelos olhos dele ou de fora (`chase`). */
+  watch = -1; focus: Vec3 = v3(); eyes: Eyes | null = null; private chase = false; private lostT = 0; private deadT = 0;
   readonly s: Session; readonly icons: Record<string, string>;
   private pipe: Pipeline; private vm: ViewModel; private uniforms: ViewModel[] = []; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
   private acc = 0; private seq = 0; private sel = ''; private tap = 0; private down = new Set<string>(); private pulse = 0; private sent = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
@@ -52,6 +53,10 @@ export class Game {
   }
   get me(): PlayerState { return this.s.me; }
   get snap(): Snapshot { return this.s.snap; }
+  /** Vendo por dentro dos olhos de alguém, os seus ou os do companheiro. */
+  get inside(): boolean { return this.me.alive || (!!this.eyes && !this.chase); }
+  /** De quem são a arma, a mira e a vida na tela: suas ou de quem você assiste. */
+  get view(): PlayerState { return this.eyes?.p ?? this.me; }
   act(a: ClientAction): void { this.s.act(a); this.events(); }
   /** Reaplica ajustes de vídeo sem recomeçar a partida. */
   video(): void { applyVideo(this.scene, this.sun); this.vm.video(); }
@@ -65,6 +70,7 @@ export class Game {
     if (!down) { if (this.down.delete(code)) { this.held = 0; for (const c of this.down) this.held |= btnOf(actionOf(c)); } return; }
     const a = actionOf(code), b = btnOf(a); if (!a) return;
     if ((a === 'fire' || a === 'alt') && !this.me.alive && this.watch >= 0) { this.follow(a === 'alt' ? -1 : 1); return; }
+    if (a === 'jump' && !this.me.alive && this.watch >= 0) { this.chase = !this.chase; this.pitch = -0.12; return; }
     if ((a === 'fire' || a === 'use') && this.press()) return;
     if (b) { if (once) this.pulse |= b; else { this.down.add(code); this.held |= b; this.tap |= b; } return; }
     if (/^slot\d$/.test(a)) this.sel = a[4];
@@ -89,7 +95,7 @@ export class Game {
     this.sel = o[(i + d + o.length) % o.length];
   }
   look(mx: number, my: number): void {
-    const z = this.me.zoom ? settings.zoomSens / (activeWeapon(this.me).zoom?.[this.me.zoom - 1] ?? 1) : 1, k = 0.022 * DEG * settings.sens * z;
+    if (this.eyes && !this.chase) return; const z = this.me.zoom ? settings.zoomSens / (activeWeapon(this.me).zoom?.[this.me.zoom - 1] ?? 1) : 1, k = 0.022 * DEG * settings.sens * z;
     this.yaw -= mx * k; this.pitch = clamp(this.pitch - my * k, -1.55, 1.55);
   }
   releaseAll(): void { this.held = this.tap = this.pulse = 0; this.down.clear(); }
@@ -114,7 +120,7 @@ export class Game {
     switch (e.k) {
       case 'shot': {
         const w = WEAPONS[e.w]; if (!w) break;
-        const own = e.p === me, quiet = own ? !!w.silenced && !this.gunAlt() : e.quiet;
+        const own = e.p === me || (this.inside && e.p === this.view.id), quiet = e.p === me ? !!w.silenced && !this.gunAlt() : e.quiet;
         const from = own ? this.muzzleWorld() : this.pup.get(e.p)?.c.muzzle.clone() ?? new THREE.Vector3(e.o.x, e.o.y, e.o.z);
         sound.shot(w, quiet, own ? undefined : e.o, !own && this.muffled(e.o));
         if (w.cls === 'taser') { this.fx.zap(from, e.d[0], w.range); break; }
@@ -156,16 +162,19 @@ export class Game {
 
   frame(dt: number): void {
     dt = Math.min(dt, 0.1); this.pump(dt);
-    const S = this.s, s = S.snap, a = clamp(this.acc / DT, 0, 1), p = S.me, q = S.prevMe, m = s.m, w = activeWeapon(p), sp = len2d(p.vel);
+    const S = this.s, s = S.snap, a = clamp(this.acc / DT, 0, 1), p = S.me, q = S.prevMe, m = s.m, sp = len2d(p.vel);
     const teleported = Math.hypot(p.pos.x - q.pos.x, p.pos.z - q.pos.z) > 1.5;
     const jump = teleported ? 1 : a, P = v3(lerp(q.pos.x, p.pos.x, jump) + S.off.x, lerp(q.pos.y, p.pos.y, jump) + S.off.y, lerp(q.pos.z, p.pos.z, jump) + S.off.z);
-    const e = 1 - Math.exp(-dt * 26); this.px += (lerp(q.px, p.px, a) * VIEW_TRACK - this.px) * e; this.py += (lerp(q.py, p.py, a) * VIEW_TRACK - this.py) * e; this.shake *= Math.exp(-dt * 4);
-    this.focus = p.pos; if (p.alive || !S.mode.rounds || m.phase === 'over') { this.watch = -1; this.deadT = 0; } else if ((this.deadT += dt) > 2.5 && !s.players.some((o) => o.id === this.watch && o.alive)) this.follow(1);
+    const e = 1 - Math.exp(-dt * 26); const E = this.inside ? this.eyes?.p : undefined; this.px += ((E ? E.px : lerp(q.px, p.px, a)) * VIEW_TRACK - this.px) * e; this.py += ((E ? E.py : lerp(q.py, p.py, a)) * VIEW_TRACK - this.py) * e; this.shake *= Math.exp(-dt * 4);
+    this.focus = p.pos; if (p.alive || !S.mode.rounds || m.phase === 'over') { this.watch = -1; this.deadT = this.lostT = 0; } else if ((this.deadT += dt) > 2.5) { if (s.players.some((o) => o.id === this.watch && o.alive)) this.lostT = 0; else if (this.watch < 0 || (this.lostT += dt) > 1.5) this.follow(1); }
+    this.spectate(dt); const v = this.view; if (this.eyes) this.focus = v.pos;
     const floorY = S.map.id === 'mirage'
       ? this.stairs.height(P.y, p.alive && q.alive && p.onGround && q.onGround && !teleported, dt)
       : P.y;
     const mate = this.watch >= 0 ? this.pup.get(this.watch)?.c.root.position : undefined;
-    if (!p.alive && mate) {
+    if (this.eyes && !this.chase) {
+      this.cam.position.set(v.pos.x, v.pos.y + eyeHeight(v), v.pos.z); this.cam.rotation.set(this.pitch + this.py * DEG + (Math.random() - 0.5) * this.shake * 0.05, this.yaw - this.px * DEG, 0, 'YXZ');
+    } else if (!p.alive && mate) {
       const f = dirFrom(this.yaw, this.pitch), o = v3(mate.x, mate.y + 1.55, mate.z); this.focus = o; const c = S.world.sweep(o, mad(o, f, -2.2), 0.15, 0.15, 0.15, false).pos;
       this.cam.position.set(c.x, c.y, c.z); this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     } else if (p.alive) {
@@ -177,7 +186,7 @@ export class Game {
       if (k && k.id !== p.id) { const t = Math.atan2(-(k.pos.x - this.cam.position.x), -(k.pos.z - this.cam.position.z)); this.yaw += angDiff(t, this.yaw) * (1 - Math.exp(-dt * 4)); }
       this.cam.rotation.set(-0.22, this.yaw, 0, 'YXZ');
     }
-    const z = p.alive && p.zoom ? w.zoom![p.zoom - 1] : 1, fov = (2 * Math.atan(Math.tan((FOV * DEG) / 2) / z)) / DEG;
+    const w = activeWeapon(v), z = this.inside && v.zoom ? w.zoom?.[v.zoom - 1] ?? 1 : 1, fov = (2 * Math.atan(Math.tan((FOV * DEG) / 2) / z)) / DEG;
     this.cam.fov += (fov - this.cam.fov) * (1 - Math.exp(-dt * (w.scope === 'full' ? 60 : 22))); this.cam.aspect = this.pipe.aspect; this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld(true);
     const eye = v3(this.cam.position.x, this.cam.position.y, this.cam.position.z); sound.listener(eye, dirFrom(this.yaw, this.pitch));
 
@@ -193,11 +202,17 @@ export class Game {
       this.vm = this.uniforms[side] ??= new ViewModel(this.pipe,side);
       this.vm.video();
     }
-    this.vm.update(p, dt, p.noclip ? 0 : sp, { yaw: this.yaw, pitch: this.pitch }, this.lit, (a - 1) * DT);
-    const show = p.alive && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
+    this.vm.update(v, dt, v.noclip ? 0 : len2d(v.vel), { yaw: this.yaw, pitch: this.pitch }, this.lit, this.eyes ? 0 : (a - 1) * DT);
+    const show = this.inside && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
     this.pipe.render(this.scene, this.cam, show ? this.vm : null); this.hud.update(dt);
   }
 
+  /** Entra e sai dos olhos do companheiro e acompanha a mira dele. */
+  private spectate(dt: number): void {
+    const S = this.s, o = this.watch >= 0 ? S.to.players.find((x) => x.id === this.watch && x.alive) : undefined, had = this.eyes;
+    if (!o) this.eyes = null; else { if (had?.p.id !== o.id) this.eyes = new Eyes(o); this.eyes!.update(S.from.players.find((x) => x.id === o.id) ?? o, o, S.frac, dt); if (!this.chase) { this.yaw = this.eyes!.yaw; this.pitch = this.eyes!.pitch; } }
+    if (this.eyes !== had) { this.vm.swap(); if (had && !this.eyes) this.pitch = -0.12; }
+  }
   /** Outros jogadores (e o próprio corpo, depois de morto). */
   private puppets(dt: number, eye: Vec3): void {
     const S = this.s, me = this.me, a = S.frac, m = S.snap.m, f = dirFrom(this.yaw, this.pitch); this.seen.clear(); this.aim = null;
@@ -210,14 +225,14 @@ export class Game {
       if (!u) { u = { c: new Character(uniform), shots: o.shots, kick: 0, deadT: 9, deadDir: 1, stride: 0 }; this.pup.set(o.id, u); this.scene.add(u.c.root); }
       const l = S.from.players.find((x) => x.id === o.id) ?? o, tp = Math.hypot(o.pos.x - l.pos.x, o.pos.z - l.pos.z) > 1.5 ? 1 : a;
       if (o.shots !== u.shots) { u.shots = o.shots; u.kick = 1; } u.kick *= Math.exp(-dt * 15); u.deadT += dt;
-      u.c.root.visible = o.id !== me.id || (!me.alive && m.phase !== 'freeze');
+      u.c.root.visible = o.id === this.eyes?.p.id ? this.chase : o.id !== me.id || (!me.alive && m.phase !== 'freeze');
       const at = v3(lerp(l.pos.x, o.pos.x, tp), lerp(l.pos.y, o.pos.y, tp), lerp(l.pos.z, o.pos.z, tp)); u.c.root.position.set(at.x, at.y, at.z);
       const v = len2d(o.vel), n = v > 0.1 ? normalize(v3(o.vel.x, 0, o.vel.z)) : v3(), cy = Math.cos(o.yaw), sy = Math.sin(o.yaw);
       if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, blinded:o.blinded, weapon: o.bomb && o.using ? 'c4' : o.w, knife: o.knife, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
       if (o.id === me.id || !o.alive) continue;
       if (o.ground && v > LOUD) { u.stride += v * dt; if (u.stride > 1.9 && !(this.paused && !S.online)) { u.stride = 0; this.foot(at, true); } }
       const h = v3(at.x, at.y + 1.4, at.z), d = normalize(v3(h.x - eye.x, h.y - eye.y, h.z - eye.z));
-      const dot = d.x * f.x + d.y * f.y + d.z * f.z; if (!me.alive || dot < 0.6 || (o.team === me.team && dot < 0.99) || !S.world.clear(eye, h) || S.smoked(eye, h)) continue;
+      const dot = d.x * f.x + d.y * f.y + d.z * f.z; if (o.id === this.eyes?.p.id || !this.view.alive || dot < 0.6 || (o.team === me.team && dot < 0.99) || !S.world.clear(eye, h) || S.smoked(eye, h)) continue;
       if (o.team !== me.team) this.seen.add(o.id);
       // nome de quem está sob a mira: distância lateral menor que a largura do corpo
       const R = Math.hypot(at.x - eye.x, at.z - eye.z), fh = Math.hypot(f.x, f.z), side = Math.abs((at.x - eye.x) * f.z - (at.z - eye.z) * f.x) / (fh || 1), y = eye.y + (f.y / (fh || 1)) * R; if (!this.train && side < 0.35 && y > at.y && y < at.y + 1.85) this.aim = { name: o.name, team: o.team };

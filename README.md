@@ -19,6 +19,7 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba e Mata-mata:** Duna, Toscana e Reator, com a estrutura de rotas de Dust2, Inferno e Cache, além de Medina, Usina e Orla. **Só de Bomba:** Santorini (as rotas da Mirage numa vila branca das Cíclades, com mar em volta), Azulejo, Cais e Ladeira.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
+- **Morto na rodada:** você assiste em primeira pessoa, pelos olhos do companheiro, com a arma, a vida e a munição dele. Clique passa para o próximo, espaço alterna com a câmera de fora.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
 - **Leve:** mapas, texturas, sons e quase todas as armas são gerados por código. AK-47, M4A4, M4A1-S e facas vêm em dois arquivos, com 1,4 MB no total.
 

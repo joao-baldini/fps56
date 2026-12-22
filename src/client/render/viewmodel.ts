@@ -93,6 +93,8 @@ export class ViewModel {
   }
   /** O ajuste usa a escala do CS (campo horizontal em 4:3). */
   video(): void { this.cam.fov = (2 * Math.atan(Math.tan((S.vmFov * Math.PI) / 360) * 0.75) * 180) / Math.PI; this.flip.scale.x = S.leftHand ? -1 : 1; }
+  /** Passa a mostrar a arma de outra pessoa, sem animação de saque. */
+  swap(): void { this.id = ''; this.trail.length = 0; }
   /** Tecla F: vira a arma para olhar os dois lados. */
   inspect(): void { if (this.look > 3) this.look = 0; if (this.id === 'knife') this.knife.inspect(); }
 
