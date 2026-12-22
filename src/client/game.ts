@@ -1,3 +1,4 @@
+import { StairCamera } from './stairCamera.ts';
 import * as THREE from 'three';
 import { Btn, DT, RUN_SPEED, VIEW_TRACK } from '../shared/constants.ts';
 import { angDiff, clamp, DEG, dirFrom, lerp, lerpAngle, len2d, mad, normalize, v3, type Vec3 } from '../shared/math.ts';
@@ -35,6 +36,7 @@ export class Game {
   readonly s: Session; readonly icons: Record<string, string>;
   private pipe: Pipeline; private vm: ViewModel; private uniforms: ViewModel[] = []; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
   private acc = 0; private seq = 0; private sel = ''; private tap = 0; private down = new Set<string>(); private pulse = 0; private sent = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
+  private stairs = new StairCamera();
   private drops = new Map<number, THREE.Object3D>(); private nades = new Map<number, THREE.Object3D>(); private bomb: THREE.Object3D;
   private onEvent: (e: GameEvent) => void;
 
@@ -155,15 +157,19 @@ export class Game {
   frame(dt: number): void {
     dt = Math.min(dt, 0.1); this.pump(dt);
     const S = this.s, s = S.snap, a = clamp(this.acc / DT, 0, 1), p = S.me, q = S.prevMe, m = s.m, w = activeWeapon(p), sp = len2d(p.vel);
-    const jump = Math.hypot(p.pos.x - q.pos.x, p.pos.z - q.pos.z) > 1.5 ? 1 : a, P = v3(lerp(q.pos.x, p.pos.x, jump) + S.off.x, lerp(q.pos.y, p.pos.y, jump) + S.off.y, lerp(q.pos.z, p.pos.z, jump) + S.off.z);
+    const teleported = Math.hypot(p.pos.x - q.pos.x, p.pos.z - q.pos.z) > 1.5;
+    const jump = teleported ? 1 : a, P = v3(lerp(q.pos.x, p.pos.x, jump) + S.off.x, lerp(q.pos.y, p.pos.y, jump) + S.off.y, lerp(q.pos.z, p.pos.z, jump) + S.off.z);
     const e = 1 - Math.exp(-dt * 26); this.px += (lerp(q.px, p.px, a) * VIEW_TRACK - this.px) * e; this.py += (lerp(q.py, p.py, a) * VIEW_TRACK - this.py) * e; this.shake *= Math.exp(-dt * 4);
     this.focus = p.pos; if (p.alive || !S.mode.rounds || m.phase === 'over') { this.watch = -1; this.deadT = 0; } else if ((this.deadT += dt) > 2.5 && !s.players.some((o) => o.id === this.watch && o.alive)) this.follow(1);
+    const floorY = S.map.id === 'mirage'
+      ? this.stairs.height(P.y, p.alive && q.alive && p.onGround && q.onGround && !teleported, dt)
+      : P.y;
     const mate = this.watch >= 0 ? this.pup.get(this.watch)?.c.root.position : undefined;
     if (!p.alive && mate) {
       const f = dirFrom(this.yaw, this.pitch), o = v3(mate.x, mate.y + 1.55, mate.z); this.focus = o; const c = S.world.sweep(o, mad(o, f, -2.2), 0.15, 0.15, 0.15, false).pos;
       this.cam.position.set(c.x, c.y, c.z); this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     } else if (p.alive) {
-      this.cam.position.set(P.x, P.y + lerp(eyeHeight(q), eyeHeight(p), a), P.z);
+      this.cam.position.set(P.x, floorY + lerp(eyeHeight(q), eyeHeight(p), a), P.z);
       this.cam.rotation.set(this.pitch + this.py * DEG + (Math.random() - 0.5) * this.shake * 0.05, this.yaw - this.px * DEG, 0, 'YXZ');
     } else {
       const k = s.players.find((o) => o.id === this.killer), f = dirFrom(this.yaw, -0.3), o = v3(p.pos.x, p.pos.y + 1.5, p.pos.z), back = S.world.sweep(o, mad(o, f, -2.4), 0.2, 0.2, 0.2, false).pos;

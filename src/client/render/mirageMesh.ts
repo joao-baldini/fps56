@@ -32,17 +32,26 @@ function decode(data:ArrayBuffer):Batch[] {
     group.push(i);
   }
   const result:Batch[]=[];
+  const limewash = new THREE.Color(0xffebcd), clay = new THREE.Color(0xf4bf94);
+  const windowBlue = new THREE.Color(0xb0c7cc);
   for(const [mat,group] of groups){
     const stride=11,arr=new Float32Array(group.length*3*stride),tile=tileSize(mat);
     let off=0;
     for(const i of group){
       read(a,idx[i]&0xffffff);read(b,idx[i+1]);read(c,idx[i+2]);
       normal.crossVectors(edge.subVectors(b,a),normal.subVectors(c,a)).normalize();
-      const x=(a.x+b.x+c.x)/3,z=(a.z+b.z+c.z)/3;
       const wall=mat==='plaster'||mat==='stucco';
-      col.set(wall?(x<-15 && z<4?0x9ac6d6:x>8?0xffcfad:z>18?0xffdead:0xffedce):
-        mat==='wood'?0xba9979:mat==='metal'?0x53616a:0xfff3df);
+      col.set(mat==='wood'?0xba9979:mat==='metal'?0x53616a:0xfff3df);
       for(const v of [a,b,c]){
+        if (wall) {
+          // Argila e cal no B. Preserve o azul só junto ao janelão, sem cortes entre triângulos.
+          const { smoothstep } = THREE.MathUtils;
+          const west = 1 - smoothstep(v.x, -17, -13);
+          const blue = west * smoothstep(v.x, -25, -20) * (1 - smoothstep(Math.abs(v.z), 4, 10));
+          const bSite = west * (1 - smoothstep(v.z, -16, -9));
+          col.set(v.x>8?0xffcfad:v.z>18?0xffdead:0xffedce)
+            .lerp(mat==='stucco'?clay:limewash,bSite).lerp(windowBlue,blue);
+        }
         const shade=0.78+0.22*THREE.MathUtils.clamp((v.y+1)/6,0,1);
         v.toArray(arr,off);normal.toArray(arr,off+3);
         arr[off+6]=(Math.abs(normal.y)>.6?v.x:Math.abs(normal.x)>Math.abs(normal.z)?-v.z*Math.sign(normal.x):v.x*Math.sign(normal.z))/tile;

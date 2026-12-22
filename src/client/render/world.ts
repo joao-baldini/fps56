@@ -1,3 +1,4 @@
+import { windowTribute } from './windowTribute.ts';
 import { mirageMesh } from './mirageMesh.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -46,7 +47,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
       transform.setPosition((hi.x+lo.x)/2,(hi.y+lo.y)/2,(hi.z+lo.z)/2);
       proxy.setMatrixAt(i,transform);
     });
-    root.add(proxy);
+    root.add(proxy, windowTribute());
     void mirageMesh().then(batches=>{
       for(const {mat,geo} of batches){
         const o=new THREE.Mesh(geo,surface(mat));
