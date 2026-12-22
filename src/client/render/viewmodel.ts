@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Kit } from './kit.ts';
 import { studio } from './env.ts';
 import { weaponModel, type WeaponModel } from './weapons.ts';
-import { KnifeRig } from './knives.ts';
+import { KnifeRig, gunHand } from './knives.ts';
 import type { Pipeline } from './pipeline.ts';
 import { settings as S } from '../settings.ts';
 import { WEAPONS } from '../../shared/weapons.ts';
@@ -11,22 +11,11 @@ import { angDiff, clamp, DEG, smooth, lerp } from '../../shared/math.ts';
 import { U } from '../../shared/constants.ts';
 
 type V3 = [number, number, number];
-const GLOVE = 0x3e4248, KNUCKLE = 0x5b626a;
+/** Mão direita no punho da arma, com o indicador no gatilho. */
+const grip = (sleeve: number, cuff: number, side = 1): THREE.Group => gunHand(sleeve, cuff, side, [0.001 * side, -0.044, 0.012], [Math.PI / 2 - 0.2, 0, 0], [0.62, 0.12, 0.08, 0.06], 0.45, [0.13 * side, -0.26, 0.42]);
+/** Mão esquerda por baixo do guarda-mão; `open` abre os dedos nos canos grossos. */
+const support = (sleeve: number, cuff: number, open: number): THREE.Group => gunHand(sleeve, cuff, -1, [0.004, -0.002, 0], [0, 0.38, Math.PI / 2 + 0.12], [open, open, open, open + 0.04], 0.3, [-0.2, -0.27, 0.36]);
 
-function hand(right: boolean, sleeve: number, cuff: number): THREE.Group {
-  const k = new Kit();
-  if (right) {
-    k.ball(0.034, [0.012, -0.036, 0.026], GLOVE, [0.72, 1.25, 0.95]).box(0.014, 0.05, 0.034, [0.034, -0.034, 0.02], KNUCKLE);
-    for (let i = 0; i < 3; i++) { const y = -0.028 - i * 0.021, z = 0.004 + i * 0.008; k.limb([0.027, y, z], [0.022, y - 0.002, z - 0.034], 0.0105, GLOVE).limb([0.022, y - 0.002, z - 0.034], [-0.014, y - 0.002, z - 0.035], 0.01, KNUCKLE); }
-    k.limb([0.026, -0.006, 0.006], [0.021, -0.003, -0.044], 0.0098, GLOVE).limb([-0.004, -0.004, 0.03], [-0.021, 0.002, -0.014], 0.0115, GLOVE);
-    k.rod([0.018, -0.05, 0.045], [0.034, -0.082, 0.1], 0.032, 0.036, cuff).rod([0.034, -0.082, 0.1], [0.12, -0.24, 0.42], 0.041, 0.068, sleeve, 'matte', 16);
-  } else {
-    k.ball(0.034, [-0.006, -0.034, 0], GLOVE, [1.05, 0.66, 1.25]);
-    for (let i = 0; i < 4; i++) { const z = -0.031 + i * 0.021; k.limb([0.012, -0.032, z], [0.034, -0.014, z], 0.0105, GLOVE).limb([0.034, -0.014, z], [0.031, 0.014, z + 0.002], 0.0098, KNUCKLE); }
-    k.limb([-0.026, -0.026, 0.012], [-0.034, 0.008, -0.022], 0.0115, GLOVE).rod([-0.014, -0.044, 0.026], [-0.03, -0.068, 0.07], 0.033, 0.036, cuff).rod([-0.03, -0.068, 0.07], [-0.17, -0.25, 0.36], 0.04, 0.068, sleeve, 'matte', 16);
-  }
-  return k.build();
-}
 /** Sobe de 0 a 1 entre a e b e volta entre c e d. */
 const hump = (t: number, a: number, b: number, c: number, d: number): number => smooth(clamp((t - a) / (b - a), 0, 1)) * (1 - smooth(clamp((t - c) / (d - c), 0, 1)));
 
@@ -54,7 +43,7 @@ export class ViewModel {
   muzzle = new THREE.Vector3();
   private knife: KnifeRig; private held = new THREE.Group();
   private rig = new THREE.Group(); private flip = new THREE.Group(); private pivot = new THREE.Group();
-  private r: THREE.Group; private l: THREE.Group; private r2: THREE.Group;
+  private r: THREE.Group; private l: THREE.Group; private r2: THREE.Group; private lw: THREE.Group; private ls: THREE.Group;
   private gun!: WeaponModel; private twin: WeaponModel | null = null; private id = '';
   private kick = 0; private roll = 0; private shots = 0; private slideT = 9; private bobT = 0; private bobV = 0; private shift = 0; private clock = 0; private trail: { t: number; yaw: number; pitch: number }[] = []; private ads = 0; private land = 0; private air = 0; private look = 99; private wasGround = true;
   private sun = new THREE.DirectionalLight(0xfff2dd, 2.6);
@@ -63,7 +52,7 @@ export class ViewModel {
 
   constructor(pipe: Pipeline, team: number) {
     const c = team ? [0x3478a0, 0xd4dadd] : [0xb5a27c, 0x4a3d31];
-    this.r = hand(true, c[0], c[1]); this.l = hand(false, c[0], c[1]); this.r2 = hand(true, c[0], c[1]); this.r2.scale.x = -1; this.r2.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = (m.material as THREE.Material).clone(); (m.material as THREE.Material).side = THREE.DoubleSide; } });
+    this.r = grip(c[0], c[1]); this.r2 = grip(c[0], c[1], -1); this.l = new THREE.Group(); this.lw = support(c[0], c[1], 0.4); this.ls = support(c[0], c[1], 0.24); this.l.add(this.lw, this.ls);
     this.rig.add(this.r, this.l); this.knife = new KnifeRig(c[0], c[1]); this.held.add(this.knife.root); this.flip.add(this.rig, this.held); this.pivot.add(this.flip); this.scene.add(this.pivot, this.sun, this.hemi); this.sun.position.set(-0.6, 1, 0.5); this.scene.environment = studio(pipe.renderer);
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: muzzleStar(), color: 0xffffff, transparent: true, depthWrite: false })); this.scene.add(this.flash); this.video();
   }
@@ -135,7 +124,7 @@ export class ViewModel {
     // silenciador: gira, sai e volta
     g.sil.visible = st ? (bare ? st < 0.62 : st > 0.3) : !bare; g.sil.position.z = st ? -(bare ? smooth(clamp((st - 0.3) / 0.3, 0, 1)) : 1 - smooth(clamp((st - 0.3) / 0.3, 0, 1))) * 0.16 : 0; g.sil.rotation.z = st ? st * 14 : 0;
     if (tw) { lx = lerp(lx, 0, tw); ly = lerp(ly, g.bare.y - 0.01, tw); lz = lerp(lz, g.bare.z - 0.07 + g.sil.position.z, tw); }
-    this.l.position.set(lx, ly, lz); this.l.scale.x = SLIM.has(id) ? 0.76 : 1; this.l.visible = !small && !dual; this.r.visible = id !== 'c4';
+    this.l.position.set(lx, ly, lz); this.ls.visible = SLIM.has(id); this.lw.visible = !this.ls.visible; this.l.visible = !small && !dual; this.r.visible = id !== 'c4';
     if (pistol && !rl && !tw) { this.l.position.set(-0.012, -0.045, 0.004); this.l.rotation.set(0.25, 0, 0.5); } else this.l.rotation.set(0, 0, 0);
 
     // ferrolho, telha e tambor

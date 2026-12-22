@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Kit } from './kit.ts';
 import { weaponModel, type WeaponModel } from './weapons.ts';
 import { KnifeHands } from './knives.ts';
+import { stillGlove } from './glove.ts';
 import { joints } from '../../shared/combat.ts';
 import { WEAPONS } from '../../shared/weapons.ts';
 import { clamp, lerp } from '../../shared/math.ts';
@@ -56,7 +57,7 @@ export class Character {
     for (const n of ['L', 'R']) {
       part('ua' + n, new Kit().rod([0, 0, 0], [0, -0.27, 0], 0.068, 0.054, s.cloth).ball(0.068, [0, 0, 0], s.cloth).ball(0.056, [0, -0.27, 0], s.cloth).box(0.055, 0.09, 0.115, [n === 'L' ? -0.045 : 0.045, -0.08, 0], s.accent));
       part('fa' + n, new Kit().rod([0, 0, 0], [0, -0.21, 0], 0.054, 0.042, s.cloth).rod([0, -0.18, 0], [0, -0.23, 0], 0.047, 0.044, s.strap).ball(0.058, [0, 0, 0.012], s.strap, [0.9, 1, 0.8]));
-      part('ha' + n, new Kit().ball(0.046, [0, -0.265, 0], s.strap, [0.85, 1.15, 1]));
+      { const h = stillGlove(n === 'L' ? -1 : 1); h.scale.setScalar(1.12); h.position.set(n === 'L' ? 0.018 : -0.018, -0.292, -0.002); const g = this.p['ha' + n] = new THREE.Group(); g.add(h); this.body.add(g); }
       part('th' + n, new Kit().rod([0, 0, 0], [0, -0.44, 0], 0.096, 0.07, s.pants).ball(0.096, [0, 0, 0], s.pants).ball(0.07, [0, -0.44, 0], s.pants).box(0.045, 0.14, 0.12, [n === 'L' ? -0.08 : 0.08, -0.2, 0], s.pants));
       part('sh' + n, new Kit().rod([0, 0, 0], [0, -0.3, 0], 0.07, 0.056, s.pants).box(0.105, 0.13, 0.05, [0, 0, -0.062], s.strap).rod([0, -0.24, 0], [0, -0.42, 0], 0.064, 0.06, s.boot));
       part('ft' + n, new Kit().box(0.1, 0.07, 0.25, [0, 0.035, -0.05], s.boot).box(0.106, 0.025, 0.262, [0, 0.0125, -0.05], 0x17181a).ball(0.052, [0, 0.055, -0.13], s.boot, [0.95, 0.75, 1]));

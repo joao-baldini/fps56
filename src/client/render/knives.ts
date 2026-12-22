@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Kit } from './kit.ts';
 import { weaponModel } from './weapons.ts';
+import { makeGlove, type Bones } from './glove.ts';
 import { clamp } from '../../shared/math.ts';
 
 /**
@@ -21,49 +22,64 @@ const HINGE: Record<string, [number, number][]> = { butterfly: [[-0.0021, -0.066
 function hinge(o: THREE.Group, [y, z]: [number, number], at: [number, number] = [0, 0]): [THREE.Group, THREE.Group] {
   const g = new THREE.Group(), i = new THREE.Group(); g.position.set(0, y - at[0], z - at[1]); i.position.set(0, -y, -z); g.add(i); o.add(g); return [g, i];
 }
+/** M9 Baioneta: lâmina escura com fio polido, serra nas costas, furo do cortador, guarda com anel e cabo estriado. Medidas em mm. */
+let m9Model: THREE.Group | null = null;
+function m9(): THREE.Group {
+  if (m9Model) return m9Model.clone();
+  const k = new Kit(0.001); k.edge = 1.5; const saw: [number, number][] = []; for (let i = 0; i < 11; i++) { const f = 164 - i * 7; saw.push([f, 13.4], [f - 1.4, 9.6], [f - 4.6, 9.6], [f - 5.4, 13.4]); }
+  const oval = (f: number, y: number, a: number, b: number): [number, number][] => Array.from({ length: 14 }, (_, i): [number, number] => [f + Math.cos((i / 14) * 6.283) * a, y + Math.sin((i / 14) * 6.283) * b]);
+  k.side([[60, 13], [84, 9], [170, 9], [174, 13], [196, 13], [222, 6.5], [240, -3.6], [231, -8.4], [216, -13], [200, -15.4], [80, -15.6], [76, -12], [60, -12]], 2.6, 0xc3c8cc, 'steel', 1.1, 0, [oval(202, 3, 7.5, 2.6)]);
+  k.side([[58, 13.6], [80, 13.6], [84, 13.6], ...saw.reverse(), [194, 13.6], [220, 6.2], [230, 0.4], [214, -4.6], [96, -5.4], [84, -12.6], [58, -12.6]], 5.2, 0x3b3f44, 'steel', 0.7, 0, [oval(202, 3, 6.5, 1.9)]);
+  k.side([[90, 6.6], [186, 6.6], [192, 4.4], [186, 1.4], [90, 1.4], [86, 4]], 5.7, 0x24272b, 'steel', 0.3);
+  k.lathe([[71, 0], [71, 4.4], [70.4, 4.6]], 0, 0x8d7b45, 'metal', 0.66, 1, 20);
+  // guarda e anel do cano
+  k.side([[56, 15], [56, -21], [57.5, -23], [60, -23], [61.5, -21], [61.5, 15]], 15, 0x26292c, 'steel', 1);
+  k.add(new THREE.TorusGeometry(10.2, 2.1, 10, 26).scale(1, 1, 1.35).rotateX(-0.22).translate(0, 24.5, -58.8), 0x26292c, 'steel');
+  // cabo: anéis fundos e plano central liso
+  const h: [number, number][] = [[56, 0], [56, 13.4]]; for (let f = 52; f > -52; f -= 9.4) { const r = 13.2 + 0.9 * Math.sin((f + 52) / 33); h.push([f, r], [f - 6.6, r], [f - 7.4, r - 1.3], [f - 8.6, r - 1.3]); } h.push([-54, 13], [-54, 0]);
+  k.lathe(h, 0, 0x2f322d, 'poly', 0.8, 1.02, 26).side([[46, 5.2], [46, -5.2], [-46, -5.2], [-46, 5.2]], 22.4, 0x292c28, 'poly', 1.2);
+  k.side([[-53, 14.4], [-53, -14.4], [-61, -14.4], [-66, -11], [-66, 11], [-62, 15.6]], 21, 0x2a2d30, 'steel', 1.6).side([[-56, 17.6], [-56, 13], [-64, 13], [-64, 16.4]], 9, 0x5b6066, 'steel', 0.8).rod([-11.6, 0, 59], [11.6, 0, 59], 3.2, 3.2, 0x6a6f75, 'steel', 12);
+  return (m9Model = k.build()).clone();
+}
 export function knifeModel(id: string): KnifeModel {
   const root = new THREE.Group(), [spin, body] = hinge(root, SPIN[id] ?? [0, 0]), get = (n: string) => parts.get(`${id}_${n}`)?.clone(), main = get('corpo');
+  if (id === 'combate') { const k = m9(); k.position.z = 0.009; body.add(k); return { root, spin, blade: null, arm: null, ok: true }; }
   if (!main) { const k = weaponModel('knife').root; k.scale.setScalar(0.82); k.position.set(0, -0.0082, 0.026); body.add(k); return { root, spin, blade: null, arm: null, ok: id === 'padrao' }; }
+  if (id === 'karambit') root.scale.setScalar(1.15);
   body.add(main); let blade: THREE.Group | null = null, arm: THREE.Group | null = null; const h = HINGE[id];
   if (h) { const [g, i] = hinge(body, h[0]); blade = g; i.add(get('lamina')!); if (h[1]) { const [g2, i2] = hinge(i, h[1]); arm = g2; i2.add(get('cabo')!); } }
   return { root, spin, blade, arm, ok: true };
 }
 
 // ------------------------------------------------------------------ mãos
-const GLOVE = 0x34383d, KNUCKLE = 0x474d54, PAD = 0x23262a, V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-/**
- * Mão em volta de um cabo no eixo Z: costas em +X, dedos para -Y, pulso em +Y e polegar/indicador em -Z.
- * Cada dedo e o polegar abrem sozinhos.
- */
-class Fist {
-  root = new THREE.Group(); arm: THREE.Group; private f: THREE.Group[][] = []; private th: THREE.Group[] = []; private side: number; private heel = new THREE.Group(); private qi = new THREE.Quaternion();
-  private static T0 = V(-0.018, -0.008, -0.013).normalize(); private static T1 = V(-0.12, 0.08, -0.98).normalize(); private static B0 = V(-0.016, -0.022, 0.004).normalize();
-  private qa = new THREE.Quaternion().setFromUnitVectors(Fist.T0, Fist.T1); private qb = new THREE.Quaternion().setFromUnitVectors(Fist.B0, Fist.T0); private id = new THREE.Quaternion(); private w = V(0, 0, 0); private e = V(0, 0, 0);
-  constructor(sleeve: number, cuff: number, side = 1) {
-    this.side = side; const g = new THREE.Group(); g.scale.x = side; this.root.add(g);
-    // palma, ossos das costas até os nós, proteção dos nós e pulso
-    const m = new Kit().ball(0.04, [0.02, 0.014, 0.002], GLOVE, [0.34, 0.86, 0.98]).rod([0.028, -0.017, -0.036], [0.028, -0.017, 0.035], 0.0118, 0.0108, KNUCKLE, 'poly', 12);
-    for (const z of [-0.031, -0.0105, 0.0105, 0.0305]) m.limb([0.021, 0.03, z * 0.72 + 0.004], [0.0265, -0.013, z], 0.0125, GLOVE).ball(0.0135, [0.0325, -0.0125, z], PAD, [0.72, 1.15, 0.78], 'poly', 12); g.add(m.build()); this.heel.position.set(0.019, 0.008, 0.004); this.heel.add(new Kit().ball(0.03, [0, 0.03, 0], GLOVE, [0.66, 0.95, 1.02]).rod([0, 0.036, 0], [-0.001, 0.055, 0], 0.0245, 0.026, KNUCKLE, 'poly', 16).build()); g.add(this.heel);
-    [-0.031, -0.0105, 0.0105, 0.0305].forEach((z, i) => {
-      const a = new THREE.Group(), b = new THREE.Group(), c = new THREE.Group(), r = [0.0106, 0.011, 0.0106, 0.0094][i]; a.position.set(0.0255, -0.0185 + Math.abs(i - 1) * 0.0022, z); b.position.set(-0.0285, -0.0115, 0); c.position.set(-0.0185, 0.0185, 0); a.add(b); b.add(c); g.add(a); this.f.push([a, b, c]);
-      a.add(new Kit().limb([0, 0, 0], [-0.0285, -0.0115, 0], r, GLOVE).build()); b.add(new Kit().limb([0, 0, 0], [-0.0185, 0.0185, 0], r * 0.94, GLOVE).ball(r * 1.02, [-0.0005, -0.0015, 0], KNUCKLE, [1, 1, 0.9]).build()); c.add(new Kit().limb([0, 0, 0], [0.009, 0.017, 0], r * 0.86, KNUCKLE).build());
-    });
-    const t = new THREE.Group(), u = new THREE.Group(); t.position.set(0.014, 0.025, -0.029); u.position.copy(Fist.T0).multiplyScalar(0.03); t.add(u); g.add(t); this.th = [t, u];
-    const p0 = Fist.T0.clone().multiplyScalar(0.03), p1 = Fist.B0.clone().multiplyScalar(0.027); t.add(new Kit().limb([0, 0, 0], [p0.x, p0.y, p0.z], 0.0128, GLOVE).build()); u.add(new Kit().limb([0, 0, 0], [p1.x, p1.y, p1.z], 0.0108, KNUCKLE).build());
-    if (side < 0) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = (m.material as THREE.Material).clone(); (m.material as THREE.Material).side = THREE.DoubleSide; } });
-    this.arm = new Kit().rod([0, 0, -0.012], [0, 0, 0.05], 0.028, 0.034, cuff).rod([0, 0, 0.04], [0, 0, 0.5], 0.039, 0.07, sleeve, 'matte', 18).build();
-  }
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const UPY = V(0, 1, 0);
+/** Mão enluvada em volta de um cabo no eixo Z, com a manga: costas em +X, dedos para -Y, pulso em +Y e polegar/indicador em -Z. */
+export class Fist {
+  root = new THREE.Group(); arm: THREE.Group; private b: Bones; private side: number; private qi = new THREE.Quaternion(); private w = V(0, 0, 0); private e = V(0, 0, 0); private o = V(0, 0, 0);
+  constructor(sleeve: number, cuff: number, side = 1, fine = true) { this.side = side; const g = makeGlove(side, fine); this.b = g.bones; this.root.add(g.root); this.arm = sleeveModel(sleeve, cuff); }
   /** `open`: 0 fechada, 1 aberta. `keep`: o indicador fica preso no anel. */
-  curl(open: number, keep: boolean, thumb: number, side: number): void {
-    this.f.forEach(([a, b, c], i) => { const k = keep && i === 0 ? Math.min(open, 0.22) : clamp(open - i * 0.05, 0, 1); a.rotation.z = k * 1.1; b.rotation.z = k * 1.05; c.rotation.z = k * 1; });
-    const k = clamp(Math.max(open * side, thumb), 0, 1); this.th[0].quaternion.copy(this.id).slerp(this.qa, k); this.th[1].quaternion.copy(this.id).slerp(this.qb, k);
-  }
+  curl(open: number, keep: boolean, thumb: number, side: number): void { this.b.set([0, 1, 2, 3].map((i) => (keep && i === 0 ? Math.min(open, 0.22) : clamp(open - i * 0.05, 0, 1))), clamp(Math.max(open * side, thumb), 0, 1), open); }
+  /** Abertura dedo a dedo. */
+  fingers(f: number[], thumb: number): void { this.b.set(f, thumb); }
   /** O antebraço vem do cotovelo, fora da tela; o pulso dobra para o lado do mindinho até alinhar com ele. */
-  reach(x: number, y: number): void {
-    const q = this.root.quaternion, o = V(x * this.side, y, 0.1), l = this.e.copy(o).sub(this.root.position).applyQuaternion(this.qi.copy(q).invert()), a = clamp(Math.atan2(l.z, Math.max(l.y, -0.02)), -0.35, 1.25);
-    this.heel.rotation.x = a; this.w.set(0.0185 * this.side, 0.008 + Math.cos(a) * 0.056, 0.004 + Math.sin(a) * 0.056).applyQuaternion(q).add(this.root.position); this.arm.position.copy(this.w);
+  reach(x: number, y: number, z = 0.1): void {
+    const q = this.root.quaternion, o = this.o.set(x * this.side, y, z), l = this.e.copy(o).sub(this.root.position).applyQuaternion(this.qi.copy(q).invert()), h = this.b.heel; l.x *= this.side; l.sub(h.position).normalize();
+    // o punho acompanha o antebraço até onde um pulso de verdade dobra
+    this.qi.setFromUnitVectors(UPY, l); const a = 2 * Math.acos(Math.min(1, Math.abs(this.qi.w))); h.quaternion.identity().slerp(this.qi, a > 1.2 ? 1.2 / a : 1);
+    this.w.set(0, 0.043, 0).applyQuaternion(h.quaternion).add(h.position); this.w.x *= this.side; this.w.applyQuaternion(q).add(this.root.position); this.arm.position.copy(this.w);
     this.arm.quaternion.setFromUnitVectors(this.e.set(0, 0, 1), o.sub(this.w).normalize());
   }
+}
+/** Mão parada segurando uma arma: `rot` em ordem YXZ, `f` é a abertura de cada dedo. */
+export function gunHand(sleeve: number, cuff: number, side: number, pos: [number, number, number], rot: [number, number, number], f: number[], thumb: number, elbow: [number, number, number]): THREE.Group {
+  const h = new Fist(sleeve, cuff, side), g = new THREE.Group(); h.root.position.set(...pos); h.root.rotation.set(rot[0], rot[1], rot[2], 'YXZ'); h.fingers(f, thumb); h.reach(elbow[0] * side, elbow[1], elbow[2]); g.add(h.root, h.arm); return g;
+}
+/** Manga com barra dobrada e algumas rugas; começa no pulso e segue para +Z. */
+function sleeveModel(sleeve: number, cuff: number): THREE.Group {
+  const c = new THREE.Color(sleeve), dark = c.clone().multiplyScalar(0.72).getHex(), pts: [number, number][] = [[0.012, 0.027], [-0.002, 0.0312], [-0.012, 0.0318], [-0.014, 0.0335], [-0.02, 0.0345], [-0.04, 0.0362], [-0.0425, 0.0352]], arm: [number, number][] = [[-0.041, 0.0338]];
+  for (let i = 1; i <= 26; i++) { const t = i / 26, f = 0.041 + t * 0.42; arm.push([-f, 0.036 + t * 0.034 + Math.sin(f * 210 + Math.sin(f * 60) * 2) * 0.0011 * (1 - t * 0.6)]); }
+  return new Kit().lathe(pts.reverse(), 0, sleeve, 'matte', 1, 1, 28).lathe(arm.reverse(), 0, sleeve, 'matte', 1, 1, 28).lathe([[-0.0432, 0.0348], [-0.0412, 0.0362]], 0, dark, 'matte', 1, 1, 28).lathe([[-0.0265, 0.0357], [-0.0245, 0.0357], [-0.0225, 0.0353]], 0, cuff, 'matte', 1, 1, 28).build();
 }
 
 // ------------------------------------------------------------ animações
@@ -73,7 +89,7 @@ class Fist {
  * Rolagem: 0 mostra a lâmina de perfil, 90 a palma, -90 as costas da mão. O que falta na linha vale o descanso.
  */
 type Key = number[];
-interface Clip { len: number; k: Key[]; l?: Key[]; /** Até aqui a faca está na mão esquerda. */ swap?: number }
+interface Clip { /** Até quando a faca fica com a pegada invertida (lâmina pelo mindinho). */ rev?: number; len: number; k: Key[]; l?: Key[]; /** Até aqui a faca está na mão esquerda. */ swap?: number }
 interface Hold { at: Key; left: Key; /** Lâmina saindo pelo mindinho. */ rev?: boolean; two?: boolean; draw: Clip[]; look: Clip[]; slash: Clip[]; stab: Clip }
 const N = 15, REST = [0, 0, 0, 37, 0, 0, 0, 0, 0, 0, 0, 30, -44, 0, 0];
 
@@ -94,8 +110,8 @@ const put = (k: Key, j: number, v: number): Key => { const r = [...k, ...REST.sl
 const low = (t: number, k: Key): Key => { const r = at(t, k); r[2] += 170; return r; };
 
 // descanso: palma para baixo, lâmina para a esquerda; a outra mão aberta embaixo
-const I: Key = [0, 466, 291, 37, 154, 8, -42], L: Key = [0, 262, 300, 39, -34, 0, -62, 0, 0.42, 0, 0, 46, -34];
-const KI: Key = [0, 408, 296, 37, 171, 4, -46, 0, 0.04], KL: Key = [0, 226, 290, 38, -64, 0, -80, 0, 0.72, 0, 0, 50, -32];
+const I: Key = [0, 466, 291, 37, 154, 8, -42], L: Key = [0, 242, 304, 39, -8, 0, -66, 0, 0.36, 0, 0, 46, -34];
+const KI: Key = [0, 396, 296, 37, 176, 10, -46, 0, 0.04], KL: Key = [0, 222, 288, 38, 8, 0, -62, 0, 0.5, 0, 0, 50, -32];
 /** A mão esquerda desce, some e volta. */
 const dip = (l: Key, a: number, b: number, len: number): Key[] => [at(0, l), low(a, l), low(b, l), at(b + 0.26, l), at(len + 0.01, l)];
 const rise = (l: Key, a: number, len: number): Key[] => [low(0, l), low(a, l), at(a + 0.26, l), at(len + 0.01, l)];
@@ -110,7 +126,7 @@ const SLASH: Clip[] = [
   { len: 0.95, l: dip(L, 0.07, 0.56, 0.95), k: [I, [0.03, 430, 262, 36, 158, 12, -40], [0.066, 413, 236, 36, 157, 16, -44], [0.133, 600, 300, 34, 152, 12, -40], [0.2, 790, 400, 34, 150, 10, -40], [0.38, 640, 560, 37, 182, 0, -42], [0.533, 498, 352, 38, 178, 4, -42], [0.6, 512, 326, 38, 173, 5, -42], [0.667, 520, 313, 38, 166, 6, -42], [0.75, 492, 303, 37, 160, 7, -42], at(0.95, I)] },
 ];
 // golpe forte: joga o punho na frente, estoca no fundo da tela e segura um instante
-const STAB: Clip = { len: 1.05, l: dip(L, 0.05, 0.66, 1.05), k: [I, [0.03, 410, 250, 38, 40, 20, 60], [0.066, 322, 218, 42, -14, 34, 84, 0, 0, 0, 0, 16, -46], [0.133, 228, 230, 43, 40, 44, 88, 0, 0, 0, 0, 18, -46], [0.27, 216, 234, 43, 44, 44, 88, 0, 0, 0, 0, 20, -46], [0.333, 212, 254, 41, 54, 34, 86], [0.4, 140, 340, 38, 62, 16, 84], [0.46, 60, 520, 36, 66, 0, 80], [0.53, 200, 640, 37, 130, 0, 0], [0.62, 350, 520, 38, 180, 2, -42], [0.733, 402, 346, 38, 178, 4, -42], [0.8, 444, 310, 38, 168, 6, -42], [0.9, 462, 294, 37, 157, 8, -42], at(1.05, I)] };
+const STAB: Clip = { len: 1.05, rev: 0.5, l: dip(L, 0.05, 0.66, 1.05), k: [I, [0.03, 410, 250, 38, 158, -6, -46], [0.066, 322, 218, 42, 166, -30, -52], [0.133, 228, 230, 43, 220, -34, -52], [0.27, 216, 234, 43, 224, -34, -52], [0.333, 212, 254, 41, 234, -28, -52], [0.4, 140, 340, 38, 242, -14, -50], [0.46, 60, 520, 36, 240, 0, -46], [0.53, 200, 640, 37, 200, 0, -42], [0.62, 350, 520, 38, 180, 2, -42], [0.733, 402, 346, 38, 178, 4, -42], [0.8, 444, 310, 38, 168, 6, -42], [0.9, 462, 294, 37, 157, 8, -42], at(1.05, I)] };
 
 const NOMADE_L: Key[] = [[0, 300, 420, 38, 0, 0, -50], [0.1, 255, 285, 36, 22, 0, -50], [0.17, 199, 230, 36, 66, 0, -40], [0.24, 182, 208, 36, 84, 0, -36], [0.3, 226, 212, 37, 48, 0, -44], [0.37, 246, 228, 38, 18, 0, -50], [0.44, 280, 214, 38, 4, 0, -54]];
 const B_HOLD: Key = [0, 392, 236, 34, 64, 4, 92, 0, 0.62, 0, 0.23];
@@ -118,7 +134,7 @@ const B_HOLD: Key = [0, 392, 236, 34, 64, 4, 92, 0, 0.62, 0, 0.23];
 const B_OUT: Key[] = [B_HOLD, [0.08, 372, 270, 34, 92, 2, 70, 0, 0.4, 0, 0.15], [0.14, 368, 288, 34, 108, 0, 40, 0, 0.2, 0, 0.12], [0.2, 384, 254, 34, 88, 0, 70, 0, 0.4, 0, 0.35], [0.27, 440, 222, 34, 62, 0, 92, 0, 0.7, 0.04, 0.72], [0.34, 452, 240, 34, 62, 0, 94, 0, 0.7, 0.2, 0.76], [0.4, 452, 262, 34, 66, 0, 92, 0, 0.6, 0.55, 0.85], [0.47, 420, 294, 34, 100, 0, 40, 0, 0.4, 0.72, 0.9], [0.54, 398, 308, 35, 150, 0, -20, 0, 0.3, 0.6, 1.3], [0.6, 412, 318, 36, 172, 2, -40, 0, 0.2, 0.12, 2], [0.68, 410, 325, 37, 176, 3, -42, 0, 0, 0, 2], [0.82, 420, 322, 37, 172, 4, -42, 0, 0, 0, 2], [1, 446, 304, 37, 162, 6, -42, 0, 0, 0, 2], [1.25, 466, 291, 37, 154, 8, -42, 0, 0, 0, 2]];
 const K_HOLD: Key = [0, 448, 186, 35, 74, 0, 92, 1, 0.16, 0, 0, 30, -44, 0.9];
 /** Giro da karambit no indicador, do saque e do fim da inspeção; `n` são as voltas já dadas. */
-const K_SPIN = (n: number): Key[] => [[0.1, 494, 210, 36, 98, 0, -14, n, 0.2], [0.16, 479, 198, 36, 112, 0, -12, n + 0.24, 0.3], [0.23, 482, 214, 36, 138, 4, -14, n + 0.5, 0.3], [0.3, 482, 216, 36, 132, 0, -20, n + 0.8, 0.3], [0.36, 518, 224, 36, 116, 0, -26, n + 1, 0.2], [0.43, 510, 208, 36, 136, 0, -34, n + 1, 0.1], [0.5, 500, 218, 36, 154, 2, -40, n + 1, 0.04], [0.56, 486, 246, 36, 165, 3, -44, n + 1, 0.04], [0.63, 462, 276, 37, 171, 4, -46, n + 1, 0.04], [0.7, 440, 291, 37, 172, 4, -46, n + 1, 0.04], [0.85, 408, 296, 37, 171, 4, -46, n + 1, 0.04]];
+const K_SPIN = (n: number): Key[] => [[0.1, 494, 210, 36, 98, 0, -14, n, 0.2], [0.16, 479, 198, 36, 112, 0, -12, n + 0.24, 0.3], [0.23, 482, 214, 36, 138, 4, -14, n + 0.5, 0.3], [0.3, 482, 216, 36, 132, 0, -20, n + 0.8, 0.3], [0.36, 518, 224, 36, 116, 0, -26, n + 1, 0.2], [0.43, 510, 208, 36, 136, 0, -34, n + 1, 0.1], [0.5, 500, 218, 36, 154, 2, -40, n + 1, 0.04], [0.56, 486, 246, 36, 165, 3, -44, n + 1, 0.04], [0.63, 462, 276, 37, 171, 4, -46, n + 1, 0.04], [0.7, 440, 291, 37, 172, 4, -46, n + 1, 0.04], [0.85, 396, 296, 37, 171, 4, -46, n + 1, 0.04]];
 const AR: Key = [0, 472, 318, 37, 121, 6, 78], AL: Key = [0, 142, 300, 36, 42, 6, -58];
 
 const H: Record<string, Hold> = {
@@ -127,7 +143,7 @@ const H: Record<string, Hold> = {
   baioneta: { at: I, left: L, slash: SLASH, stab: STAB, look: [look(91, 110)],
     // solta a faca, ela dá a volta por cima da mão aberta e cai no punho
     draw: [{ len: 1, l: rise(L, 0.12, 1), k: [[0, 440, 400, 37, 120, 0, -40, 0.1, 0.1], [0.05, 444, 298, 36, 128, 0, -50, 0.13, 0.15], [0.11, 454, 240, 36, 146, 0, -64, 0.48, 0.5], [0.18, 450, 224, 36, 152, 0, -78, 0.68, 0.8], [0.25, 470, 158, 36, 160, 0, -84, 0.8, 1], [0.31, 476, 156, 36, 164, 0, -86, 0.9, 1], [0.38, 472, 158, 36, 164, 0, -84, 0.98, 1], [0.45, 466, 172, 36, 148, 0, -76, 1, 0.9], [0.51, 456, 186, 36, 134, 0, -66, 1, 0.65], [0.58, 451, 230, 36, 130, 2, -52, 1, 0.25], [0.65, 454, 284, 36, 148, 4, -44, 1], [0.71, 446, 304, 37, 160, 6, -42, 1], [0.8, 448, 306, 37, 163, 7, -42, 1], [1, 466, 291, 37, 154, 8, -42, 1]] }] },
-  combate: { at: I, left: L, slash: SLASH, stab: STAB, look: [look(80, 111, -4)],
+  combate: { at: [0, 466, 291, 37, 155, -4, -42], left: L, slash: SLASH, stab: STAB, look: [look(80, 111, -4)],
     // entra de ponta-cabeça, gira na palma e assenta
     draw: [{ len: 0.85, l: rise(L, 0.36, 0.85), k: [[0, 404, 420, 36, 85, 0, 95, 0.5, 0.2], [0.05, 407, 340, 36, 85, 0, 95, 0.5, 0.2], [0.11, 407, 306, 36, 86, 0, 95, 0.5, 0.25], [0.18, 392, 284, 36, 86, 0, 95, 0.45, 0.4], [0.25, 416, 250, 35, 86, 0, 95, 0.28, 0.7], [0.31, 419, 230, 35, 84, 0, 95, 0.02, 0.8], [0.38, 430, 220, 35, 74, 0, 92, -0.01, 0.6], [0.45, 432, 240, 35, 68, 0, 70, 0, 0.2], [0.51, 434, 262, 36, 118, 2, 4], [0.58, 454, 290, 36, 154, 6, -36], [0.65, 460, 291, 37, 158, 8, -42], at(0.85, I)] }] },
   nomade: { at: I, left: L, slash: SLASH, stab: STAB,
@@ -181,7 +197,9 @@ export const KNIFE_CLIPS = H;
 const RARE = 5;
 
 // da tela do vídeo para a câmera das armas, descontando a posição e a escala padrão de `viewmodel.ts`
-const F = 180 / (Math.tan(Math.PI / 6) * 0.75), D = Math.PI / 180, OFF = V(0.022, -0.024, -0.05), SCALE = 0.9, UP = V(1, 0, 0), FRONT = V(0, 0, -1);
+/** As facas e as mãos ficam 10% menores que no vídeo, como as armas, e 5% mais à frente. */
+const FAR = 1.1 * 1.05;
+const F = 180 / (Math.tan(Math.PI / 6) * 0.75), D = Math.PI / 180, OFF = V(0.022, -0.024, -0.05), SCALE = 0.9, UP = V(1, 0, 0), FRONT = V(0, 0, -1), ROLL = V(0, 0, 1), PASS = 0.17;
 
 /** Faca e mãos em primeira pessoa. */
 export class KnifeRig {
@@ -189,23 +207,25 @@ export class KnifeRig {
   private r: Fist; private l: Fist; private a: KnifeModel | null = null; private b: KnifeModel | null = null; private grip = new THREE.Group(); private grip2 = new THREE.Group();
   private clip: Clip | null = null; private t = 0; private time = 0; private turn = 0; private v = new Array<number>(N).fill(0); private ok = true; private inLeft = false;
   private from = [new THREE.Vector3(), new THREE.Vector3()]; private fromQ = [new THREE.Quaternion(), new THREE.Quaternion()]; private mix = 1;
-  private q = new THREE.Quaternion(); private e = new THREE.Euler(); private p = new THREE.Vector3(); private turnQ = new THREE.Quaternion();
+  private q = new THREE.Quaternion(); private e = new THREE.Euler(); private p = new THREE.Vector3(); private turnQ = new THREE.Quaternion(); private p2 = new THREE.Vector3(); private v14 = 0; private flip = 0;
   constructor(sleeve: number, cuff: number) { this.r = new Fist(sleeve, cuff); this.l = new Fist(sleeve, cuff, -1); this.r.root.add(this.grip); this.l.root.add(this.grip2); this.root.add(this.r.root, this.r.arm, this.l.root, this.l.arm); }
 
   equip(id: string): void {
     this.id = id; this.a = knifeModel(id); this.ok = this.a.ok; const h = H[id]; this.grip.clear(); this.grip2.clear(); this.grip.add(this.a.root); this.grip.rotation.set(h.two ? -Math.PI / 2 : 0, h.rev ? Math.PI : 0, 0);
     // na pegada invertida o anel vai para o indicador
-    this.grip.position.set(0, h.two ? 0.012 : 0, h.rev ? 0.026 : 0); this.b = h.two ? knifeModel(id) : null; this.grip2.rotation.copy(this.grip.rotation); this.grip2.position.copy(this.grip.position); if (this.b) this.grip2.add(this.b.root);
+    this.grip.position.set(0, h.two ? 0.012 : 0, h.rev ? 0.022 : 0); this.b = h.two ? knifeModel(id) : null; this.grip2.rotation.copy(this.grip.rotation); this.grip2.position.copy(this.grip.position); if (this.b) this.grip2.add(this.b.root);
     this.inLeft = false; this.play(this.pick(h.draw), false);
   }
   private pick(c: Clip[]): Clip { return c.length < 2 ? c[0] : c[Math.random() < (this.id === 'butterfly' ? 0.5 : 1 / RARE) ? 1 : 0]; }
-  play(c: Clip, blend = true): void { this.clip = c; this.t = 0; this.mix = blend ? 0 : 1; [this.r, this.l].forEach((f, i) => { this.from[i].copy(f.root.position); this.fromQ[i].copy(f.root.quaternion); }); }
+  play(c: Clip, blend = true): void { this.clip = c; this.t = 0; this.ease(); if (!blend) this.mix = 1; }
+  /** Parte da pose atual para a próxima sem pulo. */
+  private ease(): void { this.mix = 0; [this.r, this.l].forEach((f, i) => { this.from[i].copy(f.root.position); this.fromQ[i].copy(f.root.quaternion); }); }
   attack(heavy: boolean): void { const h = H[this.id]; this.play(heavy ? h.stab : h.slash[this.turn++ % h.slash.length]); }
   inspect(): void { const h = H[this.id]; if (!this.clip || (h.look.includes(this.clip) && this.t > 0.6)) this.play(this.pick(h.look)); }
 
   private hand(f: Fist, k: KnifeModel | null, c: Key[] | undefined, rest: Key, side: number): void {
     const h = H[this.id], v = this.v, i = side > 0 ? 0 : 1; if (this.clip && c) pose(c, this.t, v); else for (let j = 1; j < N; j++) v[j] = rest[j] ?? REST[j];
-    const d = v[3] * 0.01, x = (v[1] - 320) / F, y = (180 - v[2]) / F + Math.sin(this.time * 1.5 + i) * 0.003, A = side > 0 ? v[4] : 180 - v[4];
+    const d = v[3] * 0.01 * FAR, x = (v[1] - 320 - 9 * side) / F, y = (180 - v[2]) / F + Math.sin(this.time * 1.5 + i) * 0.003, A = side > 0 ? v[4] : 180 - v[4];
     f.root.position.set((x * d - OFF.x) / SCALE, (y * d - OFF.y) / SCALE, (-d - OFF.z) / SCALE);
     // orientação vista pela câmera naquele ponto da tela; a esquerda é o espelho da direita
     const q = f.root.quaternion.setFromUnitVectors(FRONT, this.p.set(x * side, y, -1).normalize());
@@ -215,14 +235,21 @@ export class KnifeRig {
     if (side < 0) { q.y = -q.y; q.z = -q.z; }
     if (this.mix < 1) { const m = this.mix * this.mix * (3 - 2 * this.mix); f.root.position.lerpVectors(this.from[i], this.p.copy(f.root.position), m); this.q.copy(q); q.copy(this.fromQ[i]).slerp(this.q, m); }
     f.curl(v[8], !!k && (h.rev || this.id === 'esqueleto'), v[13], h.two ? 0.5 : 1.25); f.reach(v[11] * 0.01, v[12] * 0.01); if (!k) return;
-    k.spin.rotation.x = -v[7] * Math.PI * 2; k.root.rotation.z = v[14] * Math.PI; if (k.blade) k.blade.rotation.x = v[9] * Math.PI; if (k.arm) k.arm.rotation.x = v[10] * Math.PI;
+    k.spin.rotation.x = -v[7] * Math.PI * 2; if (side > 0) this.v14 = v[14]; if (k.root.parent !== this.root) k.root.rotation.z = v[14] * Math.PI; if (k.blade) k.blade.rotation.x = v[9] * Math.PI; if (k.arm) k.arm.rotation.x = v[10] * Math.PI;
   }
   update(dt: number): void {
     // o arquivo de modelos pode chegar depois da faca já estar na mão
     if (!this.ok && parts.size) this.equip(this.id);
-    const h = H[this.id]; this.time += dt; this.t += dt; this.mix = Math.min(1, this.mix + dt / 0.05); if (this.clip && this.t >= this.clip.len) this.clip = null;
-    const left = !!this.clip?.swap && this.t < this.clip.swap; if (left !== this.inLeft) { this.inLeft = left; if (left) { this.grip2.rotation.set(0, Math.PI, 0); this.grip2.position.set(0, 0, -0.1); this.grip2.add(this.a!.root); } else this.grip.add(this.a!.root); }
+    const h = H[this.id]; this.time += dt; this.t += dt; this.mix = Math.min(1, this.mix + dt / 0.05); if (this.clip && this.t >= this.clip.len) { this.clip = null; this.ease(); }
+    const left = !!this.clip?.swap && this.t < this.clip.swap; if (left !== this.inLeft) { this.inLeft = left; if (left) { this.grip2.rotation.set(0, Math.PI, 0); this.grip2.position.set(0, 0, -0.1); } }
+    if (!h.two) { const to = h.rev || this.t < (this.clip?.rev ?? 0) ? 1 : 0; this.flip = !this.clip || h.rev ? to : clamp(this.flip + Math.sign(to - this.flip) * dt / 0.05, 0, 1); this.grip.rotation.y = this.flip * Math.PI; if (!h.rev) this.grip.position.z = this.flip * 0.008; }
     this.hand(this.r, this.a, this.clip?.k, h.at, 1); this.hand(this.l, this.b, this.clip?.l, h.left, -1);
+    // de uma mão para a outra: a faca desliza entre os dois punhos em vez de pular
+    const sw = this.clip?.swap, k = sw ? clamp((this.t - sw + PASS) / (PASS * 1.4), 0, 1) : 1, r = this.a!.root;
+    if (k >= 1) { if (r.parent !== this.grip) { this.grip.add(r); r.position.set(0, 0, 0); r.rotation.set(0, 0, this.v14 * Math.PI); } return; }
+    if (r.parent !== this.root) this.root.add(r); const m = k * k * (3 - 2 * k), A = this.l.root, B = this.r.root, roll = this.v14;
+    this.p.copy(this.grip2.position).applyQuaternion(A.quaternion).add(A.position); this.p2.copy(this.grip.position).applyQuaternion(B.quaternion).add(B.position); r.position.lerpVectors(this.p, this.p2, m);
+    this.q.copy(A.quaternion).multiply(this.grip2.quaternion); this.turnQ.copy(B.quaternion).multiply(this.grip.quaternion); r.quaternion.copy(this.q).slerp(this.turnQ, m).multiply(this.q.setFromAxisAngle(ROLL, roll * Math.PI));
   }
 }
 
@@ -249,11 +276,11 @@ const BACK = [0.42, 0.42, 0.8];
 export class KnifeHands {
   root = new THREE.Group(); private f: Fist[]; private g = [new THREE.Group(), new THREE.Group()]; private id = ''; private ok = false; private two = false; private rev = false; private hit = -1; private t = 9; private turn = 0;
   private x = new THREE.Vector3(); private y = new THREE.Vector3(); private z = new THREE.Vector3(); private m = new THREE.Matrix4(); private d = new THREE.Vector3(); private w = [new THREE.Vector3(), new THREE.Vector3()];
-  constructor(sleeve: number, cuff: number) { this.f = [new Fist(sleeve, cuff), new Fist(sleeve, cuff, -1)]; this.f.forEach((f, i) => { f.root.scale.setScalar(1.18); f.root.add(this.g[i]); this.root.add(f.root); }); }
+  constructor(sleeve: number, cuff: number) { this.f = [new Fist(sleeve, cuff, 1, false), new Fist(sleeve, cuff, -1, false)]; this.f.forEach((f, i) => { f.root.scale.setScalar(1.18); f.root.add(this.g[i]); this.root.add(f.root); }); }
   set(id: string): void {
     if (id === this.id && (this.ok || !parts.size)) return;
     const h = H[id] ?? H.padrao, a = knifeModel(id); this.id = id; this.ok = a.ok; this.two = !!h.two; this.rev = !!h.rev; this.t = 9;
-    this.g.forEach((g, i) => { g.clear(); g.rotation.set(this.two ? -Math.PI / 2 : 0, this.rev ? Math.PI : 0, 0); g.position.set(0, this.two ? 0.012 : 0, this.rev ? 0.026 : 0); if (!i) g.add(a.root); else if (this.two) g.add(knifeModel(id).root); });
+    this.g.forEach((g, i) => { g.clear(); g.rotation.set(this.two ? -Math.PI / 2 : 0, this.rev ? Math.PI : 0, 0); g.position.set(0, this.two ? 0.012 : 0, this.rev ? 0.022 : 0); if (!i) g.add(a.root); else if (this.two) g.add(knifeModel(id).root); });
   }
   attack(heavy: boolean): void { this.hit = heavy ? 2 : this.turn++ % 2; this.t = 0; }
   /** Posiciona as mãos em volta de `sh` (meio dos ombros) e devolve onde cada pulso encontra o antebraço. */

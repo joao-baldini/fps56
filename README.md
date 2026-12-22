@@ -14,7 +14,7 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
 - **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapa de Bomba:** Ladeira. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
-- **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, combate e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
+- **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
 - **Leve:** armas, mapas, texturas e sons são gerados por código; o único arquivo de modelos é o das facas, com 0,6 MB.
 

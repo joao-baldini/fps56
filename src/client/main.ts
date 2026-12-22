@@ -1,3 +1,4 @@
+import { warmGloves } from './render/glove.ts';
 import * as THREE from 'three';
 import '@fontsource-variable/archivo/wdth.css';
 import './ui/style.css';
@@ -278,7 +279,7 @@ document.addEventListener('pointerlockchange', () => { if (!game) return; if (lo
 addEventListener('beforeunload', (ev) => { if (game && game.snap.m.phase !== 'over') ev.preventDefault(); });
 addEventListener('pagehide', () => { game?.s.leave(); });
 
-drawMenu(); showcase(); setTimeout(() => { loadBots().catch(() => {}); }, 1500); void document.fonts.ready.then(() => { for (const id of MAP_IDS) thumbs[id] = drawPlan(getMap(id), 240, 180).canvas.toDataURL(); if (!game) drawMenu(); });
+drawMenu(); showcase(); setTimeout(warmGloves, 500); setTimeout(() => { loadBots().catch(() => {}); }, 1500); void document.fonts.ready.then(() => { for (const id of MAP_IDS) thumbs[id] = drawPlan(getMap(id), 240, 180).canvas.toDataURL(); if (!game) drawMenu(); });
 const invite = readCode(location.search.includes('sala=') ? location.href : ''); if (invite) panel('join', '', invite);
 
 let last = performance.now(), due = 0, seen = '', boardAt = 0;
