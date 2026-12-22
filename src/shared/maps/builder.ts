@@ -37,6 +37,8 @@ export interface Court {
   /** Espera antes de entrar: 5 da entrada principal, o último com a bomba, e 3 da divisão. */ line: Vec3[]; balcony: Vec3[];
   plant: Vec3;
   /** Fumaça na volta da defesa, segunda fumaça, fogo no canto de quem segura e luz. */ smoke: Vec3; cut: Vec3; fire: Vec3; splitFire?: Vec3; flash: Vec3;
+  splitSmoke?: Vec3; splitCut?: Vec3;
+  flank?: { via:Vec3; stage:Vec3; fire:Vec3 };
   /** Cantos a limpar, 6 postos da defesa (0 e 4 vigiam a entrada, 1 e 3 a segunda), pós-plante e retomada. */ clear: Vec3[]; hold: Vec3[]; after: Vec3[]; recover: Vec3[];
 }
 /** Jogadas de um mapa: ponto A, ponto B e os postos do meio. */

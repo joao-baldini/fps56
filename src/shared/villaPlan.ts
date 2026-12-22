@@ -49,11 +49,12 @@ const defense = [
 const middle = [pt(-4,-12),pt(4,-12),pt(-7,-6),pt(6,-5)];
 const midAngles = [pt(-5,1),pt(6,1),pt(0,2),pt(-7,6)];
 
-const styles = ['split 3+2','entrada longa','pressão no meio','contato','finta e volta'];
+const styles = ['split 3+2','entrada longa','pressão no meio','contato','finta e volta','entrada rápida com flash','pinça pelo fundo','finta dupla e corte pelo meio'];
 
 /** Execuções, defesa e retomada com lugares marcados à mão. Os papéis duram a rodada. Perder o primeiro não muda a granada de quem já está alinhado. */
 export class VillaPlan {
   private style:number;
+  private attackSeed:number;
   private pattern:number;
   private pushSite:number;
   private midFlasher=-1;
@@ -76,45 +77,56 @@ export class VillaPlan {
     this.play = play;
     this.pattern=Math.imul(seed+round*31,0x9e3779b1)>>>0;
     this.pushSite=(this.pattern>>>10)%2;
+    this.attackSeed=Math.abs(seed);
     this.style = (round-1 + Math.abs(seed)%5)%5;
   }
 
   attack(m:Match,bots:Client[],carrier:Client|undefined,site:number,set:(c:Client,o:Order)=>void,say:(msg:string)=>void) {
     const {courts}=this.play, s=courts[site], t=m.time, elapsed=m.phase==='live'?t-m.liveAt:0;
+    const style=s.flank ? (m.round-1+this.attackSeed+styles.length)%styles.length : this.style;
     if (!this.roles.size) bots.filter(c=>c!==carrier).forEach((c,i)=>this.roles.set(c.p.id,i));
     const role=(c:Client)=>c===carrier?4:(this.roles.get(c.p.id)??2)%5;
-    const mid=(i:number)=>this.style===0 ? i===1 || i===3 : this.style===2 ? i===0 || i===1 || i===3 : this.style===3 && i===3;
-    const palace=site===0 && (this.style===1 || this.style===3) ? this.play.palace : undefined;
-    const stage=(i:number)=>palace && i===3 ? palace.exit : mid(i)?s.balcony[i===1?0:i===0?2:1]:s.line[i];
+    const mid=(i:number)=>{
+      switch(style) {
+        case 0: return i===1 || i===3;
+        case 2: return i===0 || i===1 || i===3;
+        case 3: case 6: return i===3;
+        case 7: return i===0 || i===1;
+        default: return false;
+      }
+    };
+    const flanking=(i:number)=>style===6 && i===1;
+    const palace=site===0 && (style===1 || style===3) ? this.play.palace : undefined;
+    const stage=(i:number)=>flanking(i)?s.flank!.stage:palace && i===3 ? palace.exit : mid(i)?s.balcony[i===1?0:i===0?2:1]:s.line[i];
     if (!this.announced && elapsed>0) {
-      say(m.map.sites[site].name+' · '+(palace?'caverna e palácio':styles[this.style])); this.announced=true;
+      say(m.map.sites[site].name+' · '+(palace?'caverna e palácio':styles[style])); this.announced=true;
     }
     const ready=bots.filter(c=>dist2d(c.p.pos,stage(role(c)))<3).length;
-    if (!this.launch && elapsed>0 && (ready===bots.length || (ready>=bots.length-1 && elapsed>15) || elapsed>(this.play.defense?29:23) || m.phaseEnd-t<28))
-      this.launch=t+0.8;
+    if (!this.launch && elapsed>0 && ((style===5 && ready>=Math.min(3,bots.length)) || ready===bots.length || (style!==6 && ready>=bots.length-1 && elapsed>15) || elapsed>(this.play.defense?29:23) || m.phaseEnd-t<28))
+      this.launch=t+(style===5?0.15:0.8);
     const age=this.launch ? t-this.launch : -99;
     for (const c of bots) {
       const id=c.p.id, i=role(c), isMid=mid(i), at=stage(i);
       const key='villa'+site+'-'+i+'-';
-      const look = [palace && i===3 ? s.plant : isMid?s.short:s.entry,...s.hold.slice(0,2)];
-      if (!this.launch && this.style===4 && i===3 && elapsed<9) {
+      const look = [flanking(i)?s.plant:palace && i===3 ? s.plant : isMid?s.short:s.entry,...s.hold.slice(0,2)];
+      if (!this.launch && ((style===4 && i===3 && elapsed<9) || (style===7 && i<2 && elapsed<7))) {
         const other=courts[1-site];
-        set(c,{kind:'ir',key:key+'fake',to:other.line[2],smoke:other.entry,look:[other.entry]});
+        set(c,{kind:'ir',key:key+'fake',to:other.line[style===7?i:2],smoke:i===1?undefined:other.entry,look:[other.entry]});
         continue;
       }
       if (!this.launch && !this.passed.has(id)) {
-        const via=palace && i===3 ? palace.via : isMid ? s.via : s.through;
+        const via=flanking(i)?s.flank!.via:palace && i===3 ? palace.via : isMid ? s.via : s.through;
         if (dist2d(c.p.pos,via)<3.5 || elapsed>12 || dist2d(c.p.pos,at)<dist2d(via,at)-2) this.passed.add(id);
-        else { set(c,{kind:'ir',key:key+'via',to:via,look}); continue; }
+        else { set(c,{kind:'ir',key:key+'via',to:via,look,quiet:flanking(i)}); continue; }
       }
       // A fumaça demora a assentar. A luz sai depois, enquanto os primeiros cruzam o portão.
-      const delay=[0,0.8,1.55,0.12,0][i];
-      const fire=isMid ? s.splitFire ?? (site===0 && this.play.palace ? s.hold[1] : s.fire) : s.fire;
-      const util = i===0 ? {smoke:s.smoke} : i===1 ? {fire} : i===2 ? {flash:s.flash} :
-        i===3 ? {smoke:s.cut} : {};
-      if (age < 2.85 + (isMid ? 0.65 : 0) + (c===carrier ? 1.25 : 0)) {
+      const delay=style===5?0:[0,0.8,1.55,0.12,0][i];
+      const fire=flanking(i)?s.flank!.fire:isMid ? s.splitFire ?? (site===0 && this.play.palace ? s.hold[1] : s.fire) : s.fire;
+      const util = style===5 && i!==2 ? {} : i===0 ? {smoke:isMid?s.splitSmoke??s.smoke:s.smoke} : i===1 ? {fire} : i===2 ? {flash:s.flash} :
+        i===3 ? {smoke:isMid?s.splitCut??s.cut:s.cut} : {};
+      if (age < (style===5?1.3:2.85) + (isMid ? 0.65 : 0) + (c===carrier ? 1.25 : 0)) {
         set(c,{kind:age<delay?'juntar':'segurar',key:key+(age<delay?'prep':'release'),to:at,
-          quiet:this.style===3 && !this.launch,look,site,...util});
+          quiet:(style===3 || flanking(i)) && !this.launch,look,site,...util});
       } else if (c===carrier) {
         set(c,{kind:'plantar',key:key+'plant',to:s.plant,check:s.hold,site});
       } else {

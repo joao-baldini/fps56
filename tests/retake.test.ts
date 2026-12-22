@@ -10,7 +10,7 @@ import { VillaPlan } from '../src/shared/villaPlan.ts';
 import type { Order } from '../src/shared/squad.ts';
 
 await initNav();
-for (const id of ['duna','mirage']) {
+for (const id of ['duna','mirage','prison']) {
   const map=readyMap(id), world=new World(map.solids), nav=navFor(map,world);
   for(const [i,court] of map.play!.courts.entries()) test(id+' desarme na smoke '+i,()=>{
     const m=new Match({map,world,mode:'bomba',economy:true,slots:[1,1],seed:19});
