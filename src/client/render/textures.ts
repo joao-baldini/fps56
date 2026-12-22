@@ -16,6 +16,22 @@ const DEFS: Record<MatId, [string, number, (g: G, r: () => number) => void]> = {
   asphalt: ['#7e8184', 5, (g, r) => { blot(g, r, 40, '#6b6e72', 0.14); specks(g, r, 5200, ['#5f6266', '#9a9da0', '#6e7175'], 2); cracks(g, r, 3, '#55585c'); }],
   brick: ['#b0674c', 2, (g, r) => blocks(g, r, 8, 4, ['#b0674c', '#a25a41', '#bb7558', '#97533c'], 5, '#d2c3ae')],
   marble: ['#efebe2', 4, (g, r) => { blocks(g, r, 4, 2, ['#efebe2', '#f4f1ea', '#e8e3d8'], 3, '#c9c2b3'); cracks(g, r, 6, '#d6cfc1'); }],
+  azulejo: ['#f3eee0', 2.4, (g,r) => {
+    for (let y=0;y<N;y+=128) for (let x=0;x<N;x+=128) {
+      g.save(); g.translate(x+64,y+64);
+      g.strokeStyle='#9aaab1'; g.lineWidth=3; g.strokeRect(-64,-64,128,128);
+      for(let i=0;i<4;i++){
+        g.rotate(Math.PI/2);
+        g.fillStyle=r()<0.5?'#245281':'#2d628f';
+        g.beginPath(); g.moveTo(0,0); g.quadraticCurveTo(-37,-28,0,-56);
+        g.quadraticCurveTo(37,-28,0,0); g.fill();
+        g.strokeStyle='#5d91af'; g.lineWidth=6;
+        g.beginPath(); g.arc(64,64,44,Math.PI,Math.PI*1.5); g.stroke();
+        g.fillStyle='#b9d6d5'; g.fillRect(-4,-36,8,17);
+      }
+      g.fillStyle='#dea044'; g.fillRect(-8,-8,16,16); g.restore();
+    }
+  }],
   tiles: ['#d8cdb8', 4, (g, r) => blocks(g, r, 4, 4, ['#d8cdb8', '#cfc2aa', '#e0d7c5', '#d3c7b0'], 4, '#ab9f88', true)],
   roof: ['#ffffff', 2, (g, r) => blocks(g, r, 8, 8, ['#f3f3f3', '#dedede', '#ffffff'], 6, '#a9a9a9')],
   grass: ['#7d9a4c', 4, (g, r) => specks(g, r, 9000, ['#6c8a3f', '#94b05d', '#5e7a37'], 3)],

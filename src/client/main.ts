@@ -193,7 +193,7 @@ function shot(): string {
 }
 
 function panel(k: Panel, err = '', value = '', busy = false): void {
-  if (k !== 'tab') pinned = false; open = k; overlay.hidden = false; overlay.className = k === 'settings' ? 'side' : ''; if (game) { game.releaseAll(); game.paused = k === 'pause' || k === 'settings' || pinned; }
+  if (k !== 'tab') pinned = false; open = k; overlay.hidden = false; overlay.className = k === 'settings' ? 'side' : ''; if (game) { if (k !== 'tab' || pinned) game.releaseAll(); game.paused = k === 'pause' || k === 'settings' || pinned; }
   if (k === 'pause') overlay.innerHTML = `<div class="panel" role="dialog" aria-label="Pausa"><h2>${game!.s.online ? 'A partida continua' : 'Pausa'}</h2><button class="play" data-do="resume">Voltar ao jogo</button><div class="row">${game!.train ? '' : '<button class="ghost" data-do="teams">Equipes e bots</button>'}<button class="ghost" data-do="settings">Ajustes</button><button class="ghost" data-do="quit">Sair da partida</button></div>${room?.code ? `<div class="row invite"><span>Sala <b id="code">${room.code}</b></span><button class="ghost" data-do="copy">Copiar código</button><button class="ghost" data-do="link">Copiar link</button></div>` : ''}<div class="keys">${CONTROLS.filter(([,key])=>game!.s.mode.bomb || !['Y','5'].includes(key)).map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div></div>`;
   else if (k === 'over') {
     const g = game!, m = g.snap.m, t = g.me.team, won = m.winner === t, d = m.winner < 0, gone = !!g.s.closed, foe = m.again.some((i) => i !== g.me.id), big = crowd(g);

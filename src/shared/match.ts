@@ -43,9 +43,9 @@ export const lossPay = (n: number): number => ECO.loss + ECO.step * Math.min(ECO
 export function smoked(zones: ZoneInfo[], time: number, a: Vec3, b: Vec3): boolean {
   const d = sub(b, a), L = len(d) || 1;
   for (const s of zones) {
-    if (s.kind !== 'smoke' || time - s.start < 0.35) continue;
+    if (s.kind !== 'smoke' || time < s.start || time >= s.end) continue;
     const k = clamp(dot(sub(s.pos, a), d) / (L * L), 0, 1);
-    if (dist(mad(a, d, k), s.pos) < s.r * 0.86) return true;
+    if (dist(mad(a, d, k), s.pos) < s.r * 1.1) return true;
   }
   return false;
 }
@@ -142,7 +142,7 @@ export class Match {
     this.mode = MODES[o.mode];
     this.target = o.target ?? this.mode.target; this.slots = o.slots ?? [Math.ceil(this.mode.size / 2), Math.floor(this.mode.size / 2)];
     this.free = !this.mode.ladder && !(this.mode.rounds && o.economy);
-    this.planSeed = o.map.id === 'cais' ? (o.seed ?? 1) : 0;
+    this.planSeed = ['cais','azulejo'].includes(o.map.id) ? (o.seed ?? 1) : 0;
     this.rand = rng(o.seed ?? 1);
     this.chatter = rng((o.seed ?? 1) ^ 0x14ab);
     if (this.mode.bomb) {
@@ -281,7 +281,7 @@ export class Match {
     this.refill(p); this.place(c, this.seat(sd, c));
     p.slot = bestSlot(p); p.nade = ''; equip(p); p.bomb = false; c.bought = [];
     c.brain?.onRound?.(this, c);
-    if (this.free && c.brain && this.map.id==='cais') { this.outfit(c); p.slot=bestSlot(p); equip(p); }
+    if (this.free && c.brain && ['cais','azulejo'].includes(this.map.id)) { this.outfit(c); p.slot=bestSlot(p); equip(p); }
   }
   /** Primeiro nascimento vago; com mais gente que lugares marcados, abre espaço ao lado deles. */
   private seat(sd: number, c: Client): Spawn {
@@ -504,6 +504,7 @@ export class Match {
 
   private fire(c: Client, s: Shot, rt: number): void {
     const p = c.p, w = s.weapon;
+    if (c.brain && c.blindUntil > this.time) return;
     c.protUntil = 0;
     const quiet = !!w.silenced && !activeGun(p)?.alt, g = activeGun(p);
     if (this.mode.train && this.train.ammo && g) g.mag = w.mag;
@@ -514,6 +515,9 @@ export class Match {
       const r = traceBullet(this.world, s.origin, d, w, targets);
       if (!r.hit) continue;
       const v = this.clients.get(r.hit.id)!;
+      // Inclui balas de rajada já agendadas e dispersão na borda da fumaça.
+      if (c.brain && (this.smoked(s.origin,r.hit.pos) || this.smoked(s.origin,eyePos(v.p)) ||
+        this.smoked(s.origin, v3(v.p.pos.x,v.p.pos.y+joints(v.p.crouch).chest,v.p.pos.z)))) continue;
       const [hp, ar] = armorSplit(bulletDamage(w, r.hit), w.armorPen, r.hit.part, v.p.armor, v.p.helmet);
       const o = acc.get(r.hit.id) ?? { dmg: 0, hs: false, wall: false, pos: r.hit.pos, dir: d, part: r.hit.part, ar: 0 };
       o.dmg += hp; o.ar += ar; o.hs ||= r.hit.part === 'head'; o.wall ||= r.hit.wall; o.pos = r.hit.pos;
@@ -714,7 +718,10 @@ export class Match {
       if (!this.world.clear(pos, e)) continue;
       const k = Math.max(0, 1 - dist(pos, e) / (3000 * U)), f = dot(dirFrom(c.p.yaw, c.p.pitch), normalize(sub(pos, e)));
       const [hold, all, power] = f >= 0.6 ? [1.88, 4.87, 1] : f >= 0.3 ? [0.45, 3.4, 1] : f >= -0.2 ? [0.08, 1.95, 0.8] : [0, 0.95, 0.4];
-      if (power === 1) c.blindUntil = Math.max(c.blindUntil, this.time + (hold + (all - hold) * 0.4) * k);
+      if (k > 0 && (power >= 0.8 || c.brain)) {
+        const seconds = power === 1 ? hold + (all-hold)*0.45 : power >= 0.8 ? 0.92 : 0.24;
+        c.blindUntil = Math.max(c.blindUntil, this.time + seconds*k);
+      }
       this.emit({ k: 'flash', hold: hold * k, fade: Math.max(0.2, (all - hold) * k), power: power * Math.min(1, 0.35 + k), pos: clone(pos) }, c.p.id);
     }
   }
@@ -939,7 +946,7 @@ export class Match {
       const p = c.p;
       players.push({
         id: p.id, name: p.name, team: p.team, bot: p.bot, alive: p.alive, pos: p.pos, vel: p.vel, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch,
-        ground: p.onGround, w: activeId(p), knife: p.knife, alt: !!activeGun(p)?.alt, shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
+        ground: p.onGround, blinded: c.blindUntil > this.time, w: activeId(p), knife: p.knife, alt: !!activeGun(p)?.alt, shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
         bomb: p.bomb, helmet: p.helmet, armor: p.armor > 0, kills: p.kills, deaths: p.deaths, level: p.level, prot: this.time < c.protUntil, ping: c.ping,
       });
     }

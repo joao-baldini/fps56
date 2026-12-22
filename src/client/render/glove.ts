@@ -142,9 +142,18 @@ SKINMAT.onBeforeCompile = (s) => {
 };
 SKINMAT.customProgramCacheKey = () => 'luva';
 
+// Mantém o relevo e o desgaste nos dois pares de luvas.
+const LEATHER = SKINMAT.clone();
+LEATHER.color.set(0xffc187);
+LEATHER.onBeforeCompile = (shader,renderer) => {
+  SKINMAT.onBeforeCompile(shader,renderer);
+  shader.fragmentShader=shader.fragmentShader.replace('vec3(.075,.115,.16)','vec3(.32,.145,.048)');
+};
+LEATHER.customProgramCacheKey=()=>'couro';
+
 /** Uma mão pronta para posar; `side` -1 é a esquerda. */
-export function makeGlove(side = 1, fine = true): { root: THREE.Group; bones: Bones } {
-  const geo = sculpt(fine ? 0.0017 : 0.0038), { g, bones } = caps(), m = new THREE.SkinnedMesh(geo, SKINMAT); m.castShadow = !fine; m.frustumCulled = false; g.add(m);
+export function makeGlove(side = 1, fine = true, warm = false): { root: THREE.Group; bones: Bones } {
+  const geo = sculpt(fine ? 0.0017 : 0.0038), { g, bones } = caps(), m = new THREE.SkinnedMesh(geo, warm ? LEATHER : SKINMAT); m.castShadow = !fine; m.frustumCulled = false; g.add(m);
   g.updateMatrixWorld(true); m.bind(new THREE.Skeleton(bones.list), new THREE.Matrix4()); g.scale.x = side; return { root: g, bones };
 }
 
@@ -153,7 +162,7 @@ export function warmGloves(): void { for (const f of [true, false]) sculpt(f ? 0
 
 const still = new Map<number, THREE.BufferGeometry>();
 /** Mão parada e leve para os bonecos com arma: dedos quase fechados, já dobrados na malha. */
-export function stillGlove(side: number): THREE.Mesh {
+export function stillGlove(side: number, warm = false): THREE.Mesh {
   let geo = still.get(side);
   if (!geo) {
     const src = sculpt(0.0055), { g, bones } = caps(), m = new THREE.SkinnedMesh(src, SKINMAT), p = V(0, 0, 0); g.add(m); g.updateMatrixWorld(true); m.bind(new THREE.Skeleton(bones.list), new THREE.Matrix4()); bones.set([0.35, 0.16, 0.16, 0.2], 0.4); g.updateMatrixWorld(true); m.skeleton.update();
@@ -161,5 +170,5 @@ export function stillGlove(side: number): THREE.Mesh {
     const ix = [...src.index!.array]; if (side < 0) for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]];
     geo.setIndex(ix); geo.setAttribute('position', new THREE.BufferAttribute(out, 3)); for (const a of ['color', 'gloss', 'zone']) geo.setAttribute(a, src.getAttribute(a)); geo.computeVertexNormals(); still.set(side, geo);
   }
-  const m = new THREE.Mesh(geo, SKINMAT); m.castShadow = true; return m;
+  const m = new THREE.Mesh(geo, warm ? LEATHER : SKINMAT); m.castShadow = true; return m;
 }

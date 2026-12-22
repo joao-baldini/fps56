@@ -18,6 +18,7 @@ export const MATS = {
   asphalt: { step: 'stone', pen: 0.05, dust: 0x77797c },
   brick: { step: 'stone', pen: 0.12, dust: 0xb0664a },
   marble: { step: 'stone', pen: 0.1, dust: 0xe9e6de },
+  azulejo: { step: 'stone', pen: 0.1, dust: 0xcad6df },
   tiles: { step: 'stone', pen: 0.1, dust: 0xcfc6b4 },
   roof: { step: 'stone', pen: 0.15, dust: 0x9a5a40 },
   grass: { step: 'grass', pen: 0.05, dust: 0x6d7f45 },

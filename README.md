@@ -14,7 +14,7 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Practice:** qualquer mapa só para você, com noclip (N), dinheiro, munição e granadas infinitos. Bots entram pelo Tab.
 - **Loja por lado:** TR e CT compram armas diferentes, como no CS. Fora da Bomba, com tudo grátis, dá para escolher dos dois lados.
 - **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada, Practice e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
-- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba:** Cais e Ladeira. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba:** Azulejo, Cais e Ladeira. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
@@ -22,7 +22,9 @@ FPS tático de navegador, no espírito do CS:GO.
 
 ## Bomba com um amigo
 
-Escolha **Bomba → Cais → Criar sala 5v5** e passe o código ao seu amigo. Enquanto houver vaga, os convidados entram na equipe de quem abriu a sala. Com dois humanos, três bots completam o grupo e cinco jogam do outro lado. O placar permite trocar de equipe.
+Escolha **Bomba → Azulejo → Criar sala 5v5** e passe o código ao seu amigo. Enquanto houver vaga, os convidados entram na equipe de quem abriu a sala. Com dois humanos, três bots completam o grupo e cinco jogam do outro lado. O placar permite trocar de equipe.
+
+No Azulejo, o meio dá acesso à varanda do A e à passagem curta do B. O ataque alterna split 3+2, entrada longa, pressão no meio, contato e finta. A defesa mantém posições nos dois pontos e reage aos contatos. Segure **Tab** durante o movimento para consultar o placar.
 
 - **Y** abre o chat geral. **Enter** envia e **Esc** cancela.
 - **5** equipa a C4. Com ela em mãos, **G** solta e o botão esquerdo mantido planta dentro da marcação. Passe sobre a C4 para recuperá-la pelo ataque.

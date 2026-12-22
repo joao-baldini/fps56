@@ -9,15 +9,15 @@ export type EndReason = 'elim' | 'time' | 'boom' | 'defuse' | 'draw' | 'left' | 
 /** O que os outros jogadores podem saber sobre alguém. */
 export interface PublicPlayer {
   id: number; name: string; team: number; bot: boolean; alive: boolean;
-  pos: Vec3; vel: Vec3; yaw: number; pitch: number; crouch: number; ground: boolean;
+  pos: Vec3; vel: Vec3; yaw: number; pitch: number; crouch: number; ground: boolean; blinded: boolean;
   w: string; /** Aparência da faca. */ knife: string; /** Silenciador fora ou rajada ligada. */ alt: boolean; shots: number; reloading: boolean; zoom: number; pin: number; using: boolean; bomb: boolean; helmet: boolean; armor: boolean;
   kills: number; deaths: number; level: number; prot: boolean; ping: number;
 }
 
-const PUBLIC = ['id', 'name', 'team', 'bot', 'alive', 'yaw', 'pitch', 'crouch', 'ground', 'w', 'knife', 'alt', 'shots', 'reloading', 'zoom', 'pin', 'using', 'bomb', 'helmet', 'armor', 'kills', 'deaths', 'level', 'prot', 'ping'] as const;
+const PUBLIC = ['id', 'name', 'team', 'bot', 'alive', 'yaw', 'pitch', 'crouch', 'ground', 'blinded', 'w', 'knife', 'alt', 'shots', 'reloading', 'zoom', 'pin', 'using', 'bomb', 'helmet', 'armor', 'kills', 'deaths', 'level', 'prot', 'ping'] as const;
 /** Jogadores sem os nomes dos campos: com 12 na sala, um terço do tamanho. */
 export const slim = (l: PublicPlayer[]): unknown[][] => l.map((p) => [p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, ...PUBLIC.map((k) => (typeof p[k] === 'boolean' ? +p[k] : p[k]))]);
-const FLAG = new Set<string>(['bot', 'alive', 'ground', 'alt', 'reloading', 'using', 'bomb', 'helmet', 'armor', 'prot']);
+const FLAG = new Set<string>(['bot', 'alive', 'ground', 'blinded', 'alt', 'reloading', 'using', 'bomb', 'helmet', 'armor', 'prot']);
 /** Desfaz `slim`; devolve null se algo não estiver no formato. */
 export function unslim(l: unknown): PublicPlayer[] | null {
   if (!Array.isArray(l) || l.length > 16) return null; const out: PublicPlayer[] = [];

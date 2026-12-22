@@ -1,3 +1,4 @@
+import { VillaPlan } from './villaPlan.ts';
 import { type Vec3, clone, dist, dist2d, rng, v3 } from './math.ts';
 import { BOMB_TIME, DEFUSE_KIT, DEFUSE_TIME, type Client, type Match } from './match.ts';
 import type { Nav } from './nav.ts';
@@ -84,7 +85,7 @@ export class Tactics {
 export type OrderKind = 'ir' | 'segurar' | 'juntar' | 'plantar' | 'desarmar' | 'pegar' | 'cacar' | 'salvar';
 /** Tarefa de um bot. `key` muda quando a tarefa muda. */
 export interface Order { kind: OrderKind; key: string; to: Vec3; via?: number[]; look?: Vec3[]; site?: number; quiet?: boolean; /** Ângulos a conferir na entrada. */ check?: Vec3[]; /** Alvo e tipo da granada de abertura. */ smoke?: Vec3; flash?: Vec3; fire?: Vec3 }
-export interface Intel { pos: Vec3; t: number; seen: boolean }
+export interface Intel { pos: Vec3; t: number; seen: boolean; bomb?: boolean }
 export type Buy = 'eco' | 'forca' | 'cheia' | 'pistola';
 
 const FAR = v3(1e6, 0, 1e6);
@@ -98,6 +99,8 @@ export class Squad {
   orders = new Map<number, Order>();
   buy: Buy = 'cheia'; awp = -1;
   private nav: Nav; private team: number; private r: () => number; private round = -1; private next = 0; private radioAt = 0;
+  private villa?: VillaPlan;
+  private lastAttack = -1; private repeats = 0;
   private launch = 0;
   private stage: 'espalhar' | 'juntar' | 'entrar' | 'depois' = 'espalhar'; private stageAt = 0; private wait = 0; private site = 0; private lanes: number[] = []; private rush = false; private taste: number[] = []; private seenBy: number[] = [];
   private post = new Map<number, number>(); private spots: Spot[] = []; private retake = false; private plantAt: Vec3 | null = null; private dropAt = 0; private lost = 0; private strength = 0;
@@ -120,16 +123,17 @@ export class Squad {
   /** Alguém da equipe viu ou ouviu um adversário. */
   report(m: Match, by: Client, foe: Client, pos: Vec3, seen: boolean): void {
     const was = this.intel.get(foe.p.id); if (!seen && was?.seen && m.time - was.t < 1.5) return;
-    this.intel.set(foe.p.id, { pos: clone(pos), t: m.time, seen });
+    this.intel.set(foe.p.id, { pos: clone(pos), t: m.time, seen, bomb: seen && foe.p.bomb });
     if (seen && (!was || m.time - was.t > 6 || !was.seen) && m.mode.bomb) { const z = Squad.place(m, pos); if (z) this.say(m, by, foe.p.bomb ? `Bomba vista: ${z}` : `Inimigo: ${z}`); }
   }
   /** Quantos adversários estão por perto de cada ponto, pelo que a equipe sabe. */
   private threat(m: Match): number[] {
-    return this.tac.sites.map((s, k) => { let n = 0; for (const [id, i] of this.intel) { const f = m.clients.get(id), age = m.time - i.t; if (!f?.p.alive || age > 9) continue; const d = this.tac.sites.map((q) => Math.min(dist2d(i.pos, q.center), ...q.entries.map((e) => dist2d(i.pos, this.nav.nodes[e.gate].pos)))); if (d[k] === Math.min(...d) && d[k] < 30) n += (i.seen ? 1 : 0.5) * (f.p.bomb && i.seen ? 2.5 : 1) * (1 - age / 14); } return n; });
+    return this.tac.sites.map((s, k) => { let n = 0; for (const [id, i] of this.intel) { const f = m.clients.get(id), age = m.time - i.t; if (!f?.p.alive || age > 9) continue; const d = this.tac.sites.map((q) => Math.min(dist2d(i.pos, q.center), ...q.entries.map((e) => dist2d(i.pos, this.nav.nodes[e.gate].pos)))); if (d[k] === Math.min(...d) && d[k] < 30) n += (i.seen ? 1 : 0.5) * (i.bomb && i.seen ? 2.5 : 1) * (1 - age / 14); } return n; });
   }
 
   update(m: Match): void {
     if (m.round !== this.round) this.begin(m);
+    this.villa?.listen(m,this.team);
     if (m.time < this.next) return; this.next = m.time + 0.25;
     for (const [id, i] of this.intel) if (!m.clients.get(id)?.p.alive || m.time - i.t > 14) this.intel.delete(id);
     if (!m.mode.rounds || m.phase === 'over') return;
@@ -139,12 +143,19 @@ export class Squad {
   private begin(m: Match): void {
     // aprende: o ponto que deu certo volta a ser escolhido; o que falhou esfria
     if (this.round > 0 && m.mode.bomb && this.taste.length) { const n = m.score[this.team]; this.taste[this.site] = Math.min(3, Math.max(0.4, this.taste[this.site] * (n > this.lost ? 1.25 : 0.75))); }
+    this.villa = m.map.id==='azulejo' ? new VillaPlan(m.round, m.side(this.team) === 0 ? m.planSeed : Math.imul(m.planSeed ^ m.round, 0x45d9f3b) >>> 8) : undefined;
     this.lost = m.score[this.team]; this.round = m.round; this.intel.clear(); this.orders.clear(); this.post.clear(); this.retake = false; this.plantAt = null; this.spots = [];
     const all = this.mates(m), n = all.length, cash = all.reduce((s, c) => s + c.p.money, 0) / Math.max(1, n); this.strength = n;
     const half = m.round === 1 || m.round === m.target; this.buy = m.free ? 'cheia' : half ? 'pistola' : cash >= 3700 ? 'cheia' : m.score[1 - this.team] === m.target - 1 || (cash > 2300 && this.r() < 0.4) ? 'forca' : 'eco';
     const rich = this.bots(m).filter((c) => m.free || c.p.money >= 5800); this.awp = rich.length && this.r() < 0.7 ? this.pick(rich).p.id : -1;
     if (m.mode.bomb && this.tac.sites.length) {
-      this.site = this.weigh(this.taste); this.rush = this.r() < (this.buy === 'eco' || this.buy === 'pistola' ? 0.4 : 0.2) || n < 3 && this.r() < 0.5;
+      this.site = this.weigh(this.taste);
+      if (this.villa && m.side(this.team) === 0) {
+        if (this.repeats >= 2 && this.site === this.lastAttack) this.site = 1 - this.site;
+        this.repeats = this.site === this.lastAttack ? this.repeats + 1 : 1;
+        this.lastAttack = this.site;
+      }
+      this.rush = this.r() < (this.buy === 'eco' || this.buy === 'pistola' ? 0.4 : 0.2) || n < 3 && this.r() < 0.5;
       this.launch = 0;
       if (m.map.id === 'cais' && n >= 3) this.rush = m.round === 1 || this.r() < 0.76;
       this.lanes = this.choose(n); this.stage = this.rush || n < 3 ? 'juntar' : 'espalhar'; this.wait = 9 + this.r() * 14; this.stageAt = m.time + m.mode.freeze;
@@ -160,6 +171,7 @@ export class Squad {
     const bots = this.bots(m), all = this.mates(m), b = m.bomb, sites = this.tac.sites, t = m.time; if (!all.length) return;
     if (b.state === 'planted') {
       const enemy = v3(m.map.bombSpawns[1][0].x, 0, m.map.bombSpawns[1][0].z); if (this.stage !== 'depois') { this.stage = 'depois'; this.spots = this.tac.guard(b.pos, this.tac.sites.find((s) => dist2d(s.center, b.pos) < 25)?.choke ?? enemy, this.r); this.say(m, bots[0], 'Bomba plantada, segura o ponto', 2); }
+      if (this.villa?.crossfire) { this.villa.afterPlant(m,bots,(c,o)=>this.set(c,o)); return; }
       bots.forEach((c, i) => { const s = this.spots[i % Math.max(1, this.spots.length)]; this.set(c, { kind: 'segurar', key: `pos${i % Math.max(1, this.spots.length)}`, to: s?.pos ?? b.pos, look: s?.look ?? [b.pos] }); }); return;
     }
     const carrier = all.find((c) => c.p.bomb); if (b.state !== 'dropped') this.dropAt = 0;
@@ -171,6 +183,10 @@ export class Squad {
     }
     // com um humano levando a bomba, a jogada segue para onde ele for
     if (carrier && !carrier.brain && m.phase === 'live') { const d = sites.map((s) => dist2d(s.center, carrier.p.pos)), k = d.indexOf(Math.min(...d)); if (d[k] < 26 && k !== this.site) { this.site = k; this.lanes = this.choose(all.length); this.stage = 'entrar'; this.stageAt = t; } }
+    if (this.villa && bots.length && this.stage!=='entrar') {
+      this.villa.attack(m,bots,carrier,this.site,(c,o)=>this.set(c,o),msg=>this.say(m,bots[0],msg,3));
+      return;
+    }
     const left = this.left(m), hurry = left < 38 || all.length < this.strength * 0.5;
     if (this.stage === 'espalhar') {
       if (m.phase === 'live' && (t - this.stageAt > this.wait || hurry)) {
@@ -238,6 +254,10 @@ private opening(i: number, s: SiteInfo, e: Entry): Pick<Order, 'smoke' | 'flash'
         const here = bots.filter((c) => dist2d(c.p.pos, b.pos) < 24).length, slack = Math.min(...bots.map((c) => need(c))) + 9; if (here >= Math.min(bots.length, Math.max(2, foes)) || left < slack + 6 || t - b.at > BOMB_TIME * 0.35) { this.retake = true; this.say(m, bots[0], 'Retomada, juntos', 3); }
       }
       if (!can.length && !m.free && foes && m.act?.type !== 'defuse') { bots.forEach((c) => this.set(c, { kind: 'salvar', key: 'salvar', to: this.farthest(b.pos, c.p.pos) })); this.say(m, bots[0], 'Sem tempo, salvando a arma', 8); return; }
+      if (this.villa && this.retake) {
+        this.villa.retake(m,bots,(c,o)=>this.set(c,o));
+        return;
+      }
       const who = [...bots].sort((x, y) => (eta.get(x)! + need(x)) - (eta.get(y)! + need(y)))[0], human = all.find((c) => !c.brain && m.act?.pid === c.p.id); if (!this.spots.length) this.spots = this.tac.guard(b.pos, s.entries[0] ? this.nav.nodes[s.entries[0].gate].pos : s.center, this.r);
       const check = this.spots.map((q) => q.pos);
       bots.forEach((c, i) => {
@@ -245,6 +265,10 @@ private opening(i: number, s: SiteInfo, e: Entry): Pick<Order, 'smoke' | 'flash'
         else if (c === who && !human) this.set(c, { kind: 'desarmar', key: 'desarma', to: clone(b.pos), check, site: k, smoke: clone(b.pos) });
         else { const q = this.spots[i % Math.max(1, this.spots.length)]; this.set(c, { kind: 'ir', key: `retoma${i}`, to: q?.pos ?? s.center, look: q?.look ?? [b.pos], check, site: k, flash: b.pos }); }
       }); return;
+    }
+    if (this.villa) {
+      this.villa.defend(m,bots,this.intel,(c,o)=>this.set(c,o));
+      return;
     }
     // bomba no chão: vigia sem se expor
     if (b.state === 'dropped') { const w = this.tac.guard(b.pos, s0(m), this.r); bots.forEach((c, i) => { if (dist2d(c.p.pos, b.pos) < 40 && !this.orders.get(c.p.id)?.key.startsWith('vigia')) this.set(c, { kind: 'segurar', key: `vigia${i}`, to: w[i % Math.max(1, w.length)]?.pos ?? b.pos, look: w[i % Math.max(1, w.length)]?.look ?? [b.pos] }); }); }

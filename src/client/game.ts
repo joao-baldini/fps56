@@ -35,7 +35,7 @@ export class Game {
   /** Morto na rodada: companheiro que a câmera segue. */
   watch = -1; focus: Vec3 = v3(); private deadT = 0;
   readonly s: Session; readonly icons: Record<string, string>;
-  private pipe: Pipeline; private vm: ViewModel; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
+  private pipe: Pipeline; private vm: ViewModel; private uniforms: ViewModel[] = []; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
   private acc = 0; private seq = 0; private sel = ''; private tap = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
   private drops = new Map<number, THREE.Object3D>(); private nades = new Map<number, THREE.Object3D>(); private bomb: THREE.Object3D;
   private onEvent: (e: GameEvent) => void;
@@ -45,7 +45,8 @@ export class Game {
     this.sun = lights(this.scene, s.map);
     this.bomb = weaponModel('c4').root; this.bomb.visible = false;
     this.scene.add(buildWorld(s.map, s.world), this.fx.root, this.bomb);
-    this.vm = new ViewModel(pipe, this.me.team); this.hud = new Hud(this, hudEl);
+    const side = s.mode.bomb ? s.snap.m.sides[this.me.team] : this.me.team;
+    this.vm = this.uniforms[side] = new ViewModel(pipe,side); this.hud = new Hud(this, hudEl);
     if (s.mode.train && s instanceof LocalSession) { this.train = new Trainer(s, (k) => { if (k === 'knife') this.act({ a: 'knife', item: settings.knife }); changed(k); }); this.scene.add(this.train.root); }
     this.yaw = this.me.yaw; this.act({ a: 'knife', item: settings.knife });
   }
@@ -186,6 +187,11 @@ export class Game {
 
     this.fx.setZones(s.zones, m.time); this.fx.update(dt);
     const d = normalize(S.map.theme.sunDir); this.lit += ((S.world.clear(eye, mad(eye, d, 40)) ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 8));
+    const side = S.mode.bomb ? m.sides[p.team] : p.team;
+    if (this.vm !== this.uniforms[side]) {
+      this.vm = this.uniforms[side] ??= new ViewModel(this.pipe,side);
+      this.vm.video();
+    }
     this.vm.update(p, dt, p.noclip ? 0 : sp, { yaw: this.yaw, pitch: this.pitch }, this.lit, (a - 1) * DT);
     const show = p.alive && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
     this.pipe.render(this.scene, this.cam, show ? this.vm : null); this.hud.update(dt);
@@ -206,7 +212,7 @@ export class Game {
       u.c.root.visible = o.id !== me.id || (!me.alive && m.phase !== 'freeze');
       const at = v3(lerp(l.pos.x, o.pos.x, tp), lerp(l.pos.y, o.pos.y, tp), lerp(l.pos.z, o.pos.z, tp)); u.c.root.position.set(at.x, at.y, at.z);
       const v = len2d(o.vel), n = v > 0.1 ? normalize(v3(o.vel.x, 0, o.vel.z)) : v3(), cy = Math.cos(o.yaw), sy = Math.sin(o.yaw);
-      if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, weapon: o.bomb && o.using ? 'c4' : o.w, knife: o.knife, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
+      if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, blinded:o.blinded, weapon: o.bomb && o.using ? 'c4' : o.w, knife: o.knife, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
       if (o.id === me.id || !o.alive) continue;
       if (o.ground && v > LOUD) { u.stride += v * dt; if (u.stride > 1.9 && !(this.paused && !S.online)) { u.stride = 0; this.foot(at, true); } }
       const h = v3(at.x, at.y + 1.4, at.z), d = normalize(v3(h.x - eye.x, h.y - eye.y, h.z - eye.z));

@@ -41,7 +41,7 @@ const UPY = V(0, 1, 0);
 /** Mão enluvada em volta de um cabo no eixo Z, com a manga: costas em +X, dedos para -Y, pulso em +Y e polegar/indicador em -Z. */
 export class Fist {
   root = new THREE.Group(); arm: THREE.Group; private b: Bones; private side: number; private qi = new THREE.Quaternion(); private w = V(0, 0, 0); private e = V(0, 0, 0); private o = V(0, 0, 0);
-  constructor(sleeve: number, cuff: number, side = 1, fine = true) { this.side = side; const g = makeGlove(side, fine); this.b = g.bones; this.root.add(g.root); this.arm = sleeveModel(sleeve, cuff); }
+  constructor(sleeve: number, cuff: number, side = 1, fine = true) { this.side = side; const g = makeGlove(side, fine, (sleeve >> 16) > (sleeve & 255)); this.b = g.bones; this.root.add(g.root); this.arm = sleeveModel(sleeve, cuff); }
   /** `open`: 0 fechada, 1 aberta. `keep`: o indicador fica preso no anel. */
   curl(open: number, keep: boolean, thumb: number, side: number): void { this.b.set([0, 1, 2, 3].map((i) => (keep && i === 0 ? Math.min(open, 0.22) : clamp(open - i * 0.05, 0, 1))), clamp(Math.max(open * side, thumb), 0, 1), open); }
   /** Abertura dedo a dedo. */

@@ -35,6 +35,10 @@ export class Hud {
     const add = (n: string, h: string) => { this.el[n] = $(h); root.append(this.el[n]); };
     add('scope', '<div class="scope" hidden></div>'); add('optic', '<div class="optic" hidden><i></i></div>'); add('hurt', '<div class="hurt"></div>'); add('dir', '<div class="dir"></div>'); add('cross', `<div class="cross">${CROSS}</div>`); add('hitm', '<div class="hitm"></div>'); add('white', '<div class="white"></div>');
     add('score', '<div class="score plate"></div>'); add('radar', '<canvas class="radar" width="380" height="380"></canvas>'); add('money', '<div class="money plate"></div>'); add('vit', '<div class="vit plate"></div>'); add('ammo', '<div class="ammo plate"></div>'); add('inv', '<div class="inv"></div>'); add('feed', '<div class="feed"></div>'); add('place', '<div class="place"></div>'); add('log', '<div class="log" role="log"></div>'); add('msg', '<div class="msg" role="status"></div>'); add('hint', '<div class="hint plate" hidden></div>'); add('who', '<div class="who"></div>'); add('fps', '<div class="fps"></div>');
+    if (game.s.mode.bomb) {
+      this.el.score.className='score matchScore';
+      this.el.feed.classList.add('matchFeed');
+    }
     this.g = (this.el.radar as HTMLCanvasElement).getContext('2d')!; this.plan = drawPlan(game.s.map, 380, 380);
   }
   private set(n: string, h: string): void { if (this.last.get(n) !== h) { this.last.set(n, h); this.el[n].innerHTML = h; } }
@@ -44,8 +48,11 @@ export class Hud {
     const G = this.game, me = G.me.id, name = (id: number) => esc(G.snap.players.find((p) => p.id === id)?.name ?? '');
     if (e.k === 'hit') { if (e.a === me && e.v !== me) { this.hit = 0.22; this.el.hitm.style.color = e.hs ? '#ffd21f' : '#fff'; } if (e.v === me) { this.hurt = Math.min(1, 0.35 + e.dmg / 70); this.from = G.snap.players.find((p) => p.id === e.a)?.pos ?? e.pos; } }
     else if (e.k === 'kill') {
-      const t = (id: number) => G.snap.players.find((p) => p.id === id)?.team ?? 0, by = G.snap.players.find((p) => p.id === e.a), on = (k: 'blind' | 'air' | 'noscope' | 'smoke' | 'wall' | 'hs') => (e[k] ? killIcon(k) : ''), pic = e.w === 'knife' ? this.pic(by?.knife ?? '') : G.icons[e.w];
-      const d = $(`<div class="plate ${e.a === me && e.v !== me ? 'mine' : ''}">${on('blind')}${e.a >= 0 && e.a !== e.v ? `<span class="c${t(e.a)}">${name(e.a)}</span>` : ''}${on('air')}${pic ? `<img src="${pic}" alt="${esc(WEAPONS[e.w].name)}">` : killIcon('fall')}${on('noscope')}${on('smoke')}${on('wall')}${on('hs')}<span class="c${t(e.v)}">${name(e.v)}</span></div>`); this.el.feed.prepend(d); while (this.el.feed.children.length > 6) this.el.feed.lastElementChild!.remove(); setTimeout(() => d.remove(), 6000);
+      const t = (id:number) => {
+        const team=G.snap.players.find(q=>q.id===id)?.team ?? 0;
+        return G.s.mode.bomb ? G.snap.m.sides[team] : team;
+      }, by = G.snap.players.find((p) => p.id === e.a), on = (k: 'blind' | 'air' | 'noscope' | 'smoke' | 'wall' | 'hs') => (e[k] ? killIcon(k) : ''), pic = e.w === 'knife' ? this.pic(by?.knife ?? '') : G.icons[e.w];
+      const d = $(`<div class="plate ${e.a === me && e.v !== me ? 'mine' : e.v===me ? 'fallen' : ''}">${on('blind')}${e.a >= 0 && e.a !== e.v ? `<span class="c${t(e.a)}">${name(e.a)}</span>` : ''}${on('air')}${pic ? `<img src="${pic}" alt="${esc(WEAPONS[e.w].name)}">` : killIcon('fall')}${on('noscope')}${on('smoke')}${on('wall')}${on('hs')}<span class="c${t(e.v)}">${name(e.v)}</span></div>`); this.el.feed.append(d); while (this.el.feed.children.length > 6) this.el.feed.firstElementChild!.remove(); setTimeout(() => d.remove(), 6000);
       if (e.a === me && e.v !== me) this.hit = 0.4;
     } else if (e.k === 'flash') { this.hold = Math.max(this.hold, e.hold); this.fade = Math.max(this.fade, e.fade); this.white = Math.max(this.white, e.power); }
     else if (e.k === 'phase') { if (e.phase === 'live') this.say('Valendo!', '', 1.2); else if (e.phase === 'freeze') this.say(G.s.mode.rounds ? `Rodada ${e.round}` : 'Prepare-se', G.s.mode.ladder ? '' : 'B abre a loja.', 3); }
@@ -69,6 +76,21 @@ export class Hud {
     const tr = G.train, pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
     if (tr) this.set('score', `<div class="big t0">${tr.kills}</div><div class="t ${tr.until && tr.until - m.time < 10 ? 'low' : ''}">${tr.until ? Math.ceil(tr.until - m.time) : 'Treino'}<small>${tr.until ? 'segundos' : settings.trBest ? `recorde ${settings.trBest}` : 'eliminações'}</small></div><div class="stat"><b>${pct(tr.hits, tr.shots)}</b> acerto<br><b>${pct(tr.heads, tr.kills)}</b> cabeça</div>`);
     else if (G.s.mode.practice) this.set('score', `<div></div><div class="t">Practice<small>N: noclip ${p.noclip ? 'ligado' : 'desligado'}</small></div><div></div>`);
+    else if (G.s.mode.bomb) {
+      const wing = (side:number) => {
+        const team = m.sides.indexOf(side), roster = G.snap.players.filter(q=>q.team===team);
+        const cards = roster.map(q=>{
+          const initials=esc(Array.from(q.name.trim()).slice(0,2).join('').toUpperCase());
+          return '<span class="portrait'+(q.alive?'':' dead')+(q.id===p.id?' self':'')+'">'+
+            (q.alive?initials:'†')+(q.bomb && q.team===p.team?'<em>C4</em>':'')+'</span>';
+        }).join('');
+        return '<div class="wing '+(side?'defenders':'attackers')+'"><b>'+m.score[team]+'</b>'+
+          '<div class="roster">'+cards+'</div><small>'+(side?'CT':'TR')+' · '+roster.filter(q=>q.alive).length+' vivos</small></div>';
+      };
+      const label=planted?'C4 · '+esc(m.bomb.site):wait?'Aguardando':m.phase==='freeze'?'Compra':'R '+m.round;
+      this.set('score',wing(1)+'<div class="clock'+(planted || left<=10?' urgent':'')+'">'+clock+
+        '<small>'+label+'</small></div>'+wing(0));
+    }
     else this.set('score', `<div class="big t${p.team}">${m.score[p.team]}${up(p.team)}</div><div class="t ${!wait && (left < 10 || planted) ? 'low' : ''}">${clock}<small>${planted ? 'bomba' : wait ? 'esperando' : m.phase === 'freeze' ? 'compra' : `até ${m.target}`}</small></div><div class="big t${foe}">${m.score[foe]}${up(foe)}</div>`);
     this.el.money.hidden = !G.s.mode.practice && (m.free || !G.s.mode.rounds); this.set('money', G.s.mode.practice ? '$ ∞' : `$${p.money}`);
     this.set('vit', `<span><span class="big ${p.hp < 30 ? 'low' : ''}">${p.hp}</span> <small>vida</small></span><span><span class="big">${p.armor}</span> <small>colete${p.helmet ? ' + capacete' : ''}</small></span>`);

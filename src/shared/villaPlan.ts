@@ -1,0 +1,164 @@
+import { dist2d, v3, type Vec3 } from './math.ts';
+import type { Client, Match } from './match.ts';
+import type { Intel, Order } from './squad.ts';
+
+const pt = (x:number,z:number,y=0) => v3(x,y,z);
+const courts = [
+  {
+    through: pt(34,24), entry: pt(34,2), short: pt(17,-8,1.7),
+    line: [pt(30,10),pt(33,10),pt(31,12),pt(35,12),pt(28,14)],
+    balcony: [pt(12,-9,1.7),pt(11,-11,1.7),pt(15,-9,1.7)],
+    plant: pt(29.9,-9), smoke: pt(23,-21), fire: pt(38,-15), flash: pt(32,-11),
+    clear: [pt(38,-8),pt(31,-16),pt(34,-5),pt(23,-13)],
+    hold: [pt(37,-13),pt(25,-15),pt(34,-20),pt(23,-5),pt(39,-7),pt(22,-19)],
+  },
+  {
+    through: pt(-39,18), entry: pt(-36,-12), short: pt(-23,-14),
+    line: [pt(-33,0),pt(-36,1),pt(-34,3),pt(-37,4),pt(-33,5)],
+    balcony: [pt(-21,-9),pt(-18,-10),pt(-23,-11)],
+    plant: pt(-29,-20), smoke: pt(-20,-29), fire: pt(-38,-21), flash: pt(-31,-20),
+    clear: [pt(-39,-22),pt(-29,-27),pt(-35,-17),pt(-23,-24)],
+    hold: [pt(-38,-21),pt(-24,-24),pt(-35,-27),pt(-28,-20),pt(-40,-17),pt(-22,-30)],
+  }
+];
+const styles = ['split 3+2','entrada longa','pressão no meio','contato','finta e volta'];
+
+/** Os papéis duram a rodada. Perder o primeiro não muda a granada de quem já está alinhado. */
+export class VillaPlan {
+  private style:number;
+  private roles = new Map<number,number>();
+  private passed = new Set<number>();
+  private launch = 0;
+  private rotated = -1;
+  private rotateUntil = 0;
+  private tapAt = -1;
+  private announced = false;
+
+  constructor(round:number, seed:number) {
+    this.style = (round-1 + Math.abs(seed)%5)%5;
+  }
+
+  attack(m:Match,bots:Client[],carrier:Client|undefined,site:number,set:(c:Client,o:Order)=>void,say:(msg:string)=>void) {
+    const s=courts[site], t=m.time, elapsed=m.phase==='live'?t-m.liveAt:0;
+    if (!this.roles.size) bots.filter(c=>c!==carrier).forEach((c,i)=>this.roles.set(c.p.id,i));
+    const role=(c:Client)=>c===carrier?4:(this.roles.get(c.p.id)??2)%5;
+    const mid=(i:number)=>this.style===0 ? i===1 || i===3 : this.style===2 ? i===0 || i===1 || i===3 : this.style===3 && i===3;
+    const stage=(i:number)=>mid(i)?s.balcony[i===1?0:i===0?2:1]:s.line[i];
+    if (!this.announced && elapsed>0) {
+      say(m.map.sites[site].name+' · '+styles[this.style]); this.announced=true;
+    }
+    const ready=bots.filter(c=>dist2d(c.p.pos,stage(role(c)))<3).length;
+    if (!this.launch && elapsed>0 && (ready===bots.length || (ready>=bots.length-1 && elapsed>15) || elapsed>23 || m.phaseEnd-t<28))
+      this.launch=t+0.8;
+    const age=this.launch ? t-this.launch : -99;
+    for (const c of bots) {
+      const id=c.p.id, i=role(c), isMid=mid(i), at=stage(i);
+      const key='villa'+site+'-'+i+'-';
+      const look = [isMid?s.short:s.entry,...s.hold.slice(0,2)];
+      if (!this.launch && this.style===4 && i===3 && elapsed<9) {
+        const other=courts[1-site];
+        set(c,{kind:'ir',key:key+'fake',to:other.line[2],smoke:other.entry,look:[other.entry]});
+        continue;
+      }
+      if (!this.launch && !this.passed.has(id)) {
+        const via=isMid ? pt(4,12) : s.through;
+        if (dist2d(c.p.pos,via)<3.5 || elapsed>12 || c.p.pos.z<via.z-2) this.passed.add(id);
+        else { set(c,{kind:'ir',key:key+'via',to:via,look}); continue; }
+      }
+      // A fumaça demora a assentar. A luz sai depois, enquanto os primeiros cruzam o portão.
+      const delay=[0,0.8,1.55,0.12,0][i];
+      const util = i===0 ? {smoke:s.smoke} : i===1 ? {fire:s.fire} : i===2 ? {flash:s.flash} :
+        i===3 ? {smoke:site===0?pt(24,-15):pt(-25,-26)} : {};
+      if (age < 2.85 + (isMid ? 0.65 : 0) + (c===carrier ? 1.25 : 0)) {
+        set(c,{kind:age<delay?'juntar':'segurar',key:key+(age<delay?'prep':'release'),to:at,
+          quiet:this.style===3 && !this.launch,look,site,...util});
+      } else if (c===carrier) {
+        set(c,{kind:'plantar',key:key+'plant',to:s.plant,check:s.hold,site});
+      } else {
+        set(c,{kind:'ir',key:key+'take',to:s.clear[i%4],look:[s.smoke,s.short],check:s.hold,site});
+      }
+    }
+  }
+
+  listen(m:Match,team:number) {
+    if (m.bomb.state!=='planted' || m.side(team)!==0) return;
+    for (const n of m.heard) if (n.kind==='other' && dist2d(n.pos,m.bomb.pos)<2 &&
+      [...m.clients.values()].some(c=>c.p.team===team && c.p.alive && dist2d(n.pos,c.p.pos)<n.r))
+        this.tapAt=m.time+2;
+  }
+
+  // Retomada por dois acessos. Quem tem kit assume o desarme, só o apoio usa a luz.
+  retake(m:Match,bots:Client[],set:(c:Client,o:Order)=>void) {
+    const bomb=m.bomb, a=bomb.site==='A', s=courts[a?0:1];
+    const cost=(c:Client)=>dist2d(c.p.pos,bomb.pos) - (c.p.kit?11:0);
+    const closest=[...bots].sort((x,y)=>cost(x)-cost(y));
+    const defuser=m.act?.type==='defuse'?m.act.pid:closest[0]?.p.id;
+    const cover=closest.filter(c=>c.p.id!==defuser);
+    for (const c of closest) {
+      if (c.p.id===defuser) {
+        set(c,{kind:'desarmar',key:'kit',to:bomb.pos,check:s.clear,smoke:bomb.pos});
+        continue;
+      }
+      const i=cover.indexOf(c);
+      const dest=a?[pt(31,-15),pt(23,-10),pt(35,-10),pt(29,-19)]:[pt(-29,-26),pt(-24,-19),pt(-36,-26),pt(-31,-16)];
+      const utility=i===0 && dist2d(c.p.pos,bomb.pos)>12 ? { flash:s.flash } : {};
+      set(c,{kind:'ir',key:'recover'+i,to:dest[i%4],check:s.clear,look:[bomb.pos,s.entry],...utility});
+    }
+  }
+
+  get crossfire():boolean { return this.style===0 || this.style===3; }
+
+  afterPlant(m:Match,bots:Client[],set:(c:Client,o:Order)=>void) {
+    const a=m.bomb.site==='A', s=courts[a?0:1];
+    const posts = a ? [pt(36,-7),pt(25,-8),pt(31,-15),pt(39,-17),pt(23,-12)]
+      : [pt(-35,-19),pt(-28,-24),pt(-39,-22),pt(-28,-15),pt(-23,-20)];
+    const picked=new Set<number>();
+    for (const c of bots) {
+      let best=0, distance=Infinity;
+      posts.forEach((q,i)=>{
+        const d=dist2d(c.p.pos,q);
+        if (!picked.has(i) && d<distance) { best=i; distance=d; }
+      });
+      picked.add(best);
+      const contest=best<2 && m.time<this.tapAt && dist2d(c.p.pos,m.bomb.pos)<16;
+      set(c,{kind:'segurar',key:'after'+best+'-'+contest,to:contest?m.bomb.pos:posts[best],
+        look:[best%2?s.short:s.smoke,m.bomb.pos,s.entry]});
+    }
+  }
+
+  defend(m:Match,bots:Client[],intel:Map<number,Intel>,set:(c:Client,o:Order)=>void) {
+    if (!this.roles.size) bots.forEach((c,i)=>this.roles.set(c.p.id,i));
+    const pressure=[0,0];
+    for (const entry of intel.values()) {
+      if (m.time-entry.t>4) continue;
+      courts.forEach((s,i)=>{
+        if (Math.min(dist2d(entry.pos,s.entry),dist2d(entry.pos,s.short))<15)
+          pressure[i]+=entry.seen ? 1 : 0.45;
+      });
+    }
+    const hot=pressure[0]>pressure[1]?0:1;
+    if (pressure[hot]>=1 && pressure[hot]-pressure[1-hot]>=0.65) {
+      this.rotated=hot; this.rotateUntil=m.time+5;
+    } else if (m.time>this.rotateUntil) this.rotated=-1;
+    const base=bots.length<=3 ? [0,1,2,0,1] : this.style===2 ? [0,1,2,2,1] : this.style===3 ? [0,1,0,2,2] : [0,1,2,0,1];
+    const counts=[0,0,0], defenders=bots.slice().sort((a,b)=>(this.roles.get(a.p.id)??0)-(this.roles.get(b.p.id)??0));
+    for (const c of defenders) {
+      const role=this.roles.get(c.p.id)??4;
+      let k=base[role%5];
+      if (this.rotated>=0 && (k===2 || (role>2 && pressure[this.rotated]>=2.5)) && counts[this.rotated]<3) k=this.rotated;
+      if (k!==2 && counts[k]>=3) k=2;
+      const j=counts[k]++;
+      if (k===2) {
+        const pos = [pt(-4,-12),pt(4,-12),pt(-7,-6)][j%3];
+        set(c,{kind:'segurar',key:'arc'+j,to:pos,look:[pt(3,11),pt(-7,6),pt(9,-5)]});
+        continue;
+      }
+      const s=courts[k], phase=m.phase==='live'?Math.floor((m.time-m.liveAt)/14):0;
+      const index=j===2 ? 5 : j===0 ? ((this.style+phase)%2?0:4) : ((this.style+phase)%2?1:3);
+      const support=pressure[k]>0.8 && j===1 && dist2d(c.p.pos,s.entry)<24;
+      const util=support ? (c.p.nades.inc ? {fire:s.entry} : {smoke:s.entry}) : {};
+      set(c,{kind:'segurar',key:'guard'+k+'-'+index+'-'+support,to:s.hold[index],
+        look:j===1?[s.short,s.entry]:[s.entry,s.short],site:k,...util});
+    }
+  }
+}

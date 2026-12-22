@@ -59,7 +59,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
     for (const [n, a, k] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]] as [string, number[], number][]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
     const o = new THREE.Mesh(g, surface(m)); o.userData.mat = m; o.castShadow = o.receiveShadow = true; root.add(o);
   }
-  if (map.id === 'cais') for (const site of map.sites) {
+  if (map.id === 'cais' || map.id === 'azulejo') for (const site of map.sites) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 512;
     const paint = canvas.getContext('2d')!;
