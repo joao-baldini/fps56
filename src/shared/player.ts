@@ -198,12 +198,15 @@ function buildShot(p: PlayerState, w: WeaponDef, seed: number): Shot {
   return { weapon: w, origin: eyePos(p), dirs, seed };
 }
 
-export function patternAt(w: WeaponDef, i: number): [number, number] {
-  const n = w.pattern.length;
-  if (i < n) return w.pattern[i];
+/** Ponto do recuo no tiro `i`. `endless`: munição infinita do practice, em que a rajada passa do tamanho do pente. */
+export function patternAt(w: WeaponDef, i: number, endless = false): [number, number] {
+  const n = w.pattern.length, h = Math.floor(n / 2);
   // depois do fim da tabela, repete a segunda metade
-  const h = Math.floor(n / 2);
-  return w.pattern[h + ((i - h) % (n - h))];
+  const at = (k: number) => w.pattern[k < n ? k : h + ((k - h) % (n - h))];
+  if (!endless || i < w.mag) return at(i);
+  // pente sem fim: vai e volta pelo último terço, um passo por vez, sem saltos
+  const end = Math.min(w.mag, n) - 1, back = Math.min(end, Math.max(2, Math.floor(end / 3))), k = (i - w.mag + 1) % Math.max(1, back * 2);
+  return at(end - (k <= back ? k : back * 2 - k));
 }
 
 function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
@@ -344,7 +347,7 @@ function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
     p.burst--; p.burstAt = Math.max(p.burstAt, p.t - dt) + (w.cls === 'pistol' ? 0.05 : 0.075);
     if (!inBurst) p.nextFire = p.t + (w.cls === 'pistol' ? 0.5 : 0.55);
   } else p.nextFire = Math.max(p.nextFire, p.t - dt) + (w.alt === 'fan' && cmd.b & Btn.ALT && !(cmd.b & Btn.FIRE) ? 0.4 : cyc);
-  const i = Math.floor(p.recoil), a = patternAt(w, i), b = patternAt(w, i + 1);
+  const i = Math.floor(p.recoil), a = patternAt(w, i, ctx.endless), b = patternAt(w, i + 1, ctx.endless);
   const mul = w.scope === 'optic' && p.zoom ? 0.8 : 1;
   p.px += (b[0] - a[0]) * mul; p.py += (b[1] - a[1]) * mul;
   p.recoil = i + 1;

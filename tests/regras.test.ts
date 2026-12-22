@@ -4,7 +4,8 @@ import { getMap, MAPS } from '../src/shared/maps/index.ts';
 import { ECO, Match, type Client } from '../src/shared/match.ts';
 import { v3 } from '../src/shared/math.ts';
 import { Btn, DT } from '../src/shared/constants.ts';
-import { WEAPONS, sells } from '../src/shared/weapons.ts';
+import { WEAPONS, WEAPON_LIST, sells } from '../src/shared/weapons.ts';
+import { patternAt } from '../src/shared/player.ts';
 import type { GameEvent } from '../src/shared/protocol.ts';
 
 const cmd = (c: Client, b = 0, sel = '', yaw = c.p.yaw, pitch = 0) => ({ seq: c.last.seq + 1, b, yaw, pitch, sel, rt: 1e9 });
@@ -78,4 +79,14 @@ test('practice: noclip, munição e granadas sem fim, compra em qualquer mapa', 
     run(m, a, 64, Btn.FWD); assert.ok(Math.hypot(a.p.pos.x - z.x, a.p.pos.z - z.z) > 8); a.p.pos = { ...z, y: 5 }; a.p.pos.y = y + 0.2; run(m, a, 1, 0, 'noclip'); assert.ok(!a.p.noclip); run(m, a, 40); assert.ok(a.p.alive && m.phase === 'live');
   }
   const d = new Match({ map: getMap('poeira'), mode: 'mata' }), x = d.addPlayer('x', 0); d.addPlayer('y', 1); run(d, x, Math.ceil(4 / DT), 0, 'noclip'); assert.ok(!x.p.noclip, 'só no practice');
+});
+
+test('pente sem fim: o recuo segue a tabela dentro do pente e nunca dá saltos depois', () => {
+  for (const w of WEAPON_LIST) {
+    if (w.pattern.length < 2 || w.mag < 2) continue;
+    const at = (i: number) => patternAt(w, i, true), step = (i: number) => Math.hypot(at(i + 1)[0] - at(i)[0], at(i + 1)[1] - at(i)[1]);
+    for (let i = 0; i < Math.min(w.mag, w.pattern.length); i++) { assert.deepEqual(at(i), w.pattern[i], w.id); assert.deepEqual(patternAt(w, i), w.pattern[i], w.id); }
+    const inside = Math.max(...Array.from({ length: w.mag - 1 }, (_, i) => step(i)));
+    for (let i = w.mag - 1; i < w.mag * 5; i++) assert.ok(step(i) <= inside + 1e-9, `${w.id}: salto de ${step(i).toFixed(2)} no tiro ${i + 1}`);
+  }
 });

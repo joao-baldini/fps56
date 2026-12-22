@@ -3,27 +3,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type Finish = 'metal' | 'matte' | 'glow' | 'steel' | 'poly' | 'wood';
 
-/** Grão procedural na superfície, em coordenadas do próprio objeto: escovado no aço, poroso no polímero, veios na madeira. */
-function grained(o: THREE.MeshStandardMaterialParameters, freq: [number, number, number], amount: number, rough: number): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
-  m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj=position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vObj;
-      float gh(vec3 p){return fract(sin(dot(p,vec3(41.3,289.1,97.7)))*43758.5);}
-      float gn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(gh(i),gh(i+vec3(1,0,0)),f.x),mix(gh(i+vec3(0,1,0)),gh(i+vec3(1,1,0)),f.x),f.y),mix(mix(gh(i+vec3(0,0,1)),gh(i+vec3(1,0,1)),f.x),mix(gh(i+vec3(0,1,1)),gh(i+1.),f.x),f.y),f.z);}
-      float grain(){vec3 q=vObj*vec3(${freq.map((x) => x.toFixed(1)).join()});float k=clamp(1.6-length(fwidth(q)),0.,1.);return (gn(q)*.6+gn(q*2.7)*.4-.5)*k;}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat gr=grain();diffuseColor.rgb*=1.+gr*${amount.toFixed(2)};`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+gr*${rough.toFixed(2)},.05,1.);`);
-  };
-  m.customProgramCacheKey = () => `grao${freq.join()}${amount}${rough}`;
-  return m;
-}
-
 export const FINISH: Record<Finish, THREE.Material> = {
-  steel: grained({ roughness: 0.4, metalness: 0.72 }, [900, 900, 90], 0.22, 0.3),
-  poly: grained({ roughness: 0.68, metalness: 0.05 }, [900, 900, 900], 0.2, 0.25),
-  wood: grained({ roughness: 0.52, metalness: 0 }, [420, 420, 26], 0.75, 0.2),
+  steel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.72 }),
+  poly: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.05 }),
+  wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0 }),
   metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 }),
   matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
