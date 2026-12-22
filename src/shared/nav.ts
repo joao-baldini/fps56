@@ -3,6 +3,7 @@ import { generateSoloNavMesh } from '@recast-navigation/generators';
 import { HULL, STAND_H, STEP_H } from './constants.ts';
 import { type Vec3, clone, dist, dist2d, v3 } from './math.ts';
 import type { World } from './world.ts';
+import { CLIP } from './trimesh.ts';
 import type { GameMap } from './maps/builder.ts';
 
 const CS = 0.2, CH = 0.1, STEP = 2;
@@ -39,6 +40,7 @@ export class Nav {
     this.world = world; const [x0, z0, x1, z1] = map.bounds; this.ox = x0; this.oz = z0;
     const seeds = [...map.spawns.flat(), ...map.dmSpawns, ...map.bombSpawns.flat()], pos: number[] = [], idx: number[] = [];
     for (const s of map.solids) if (s.clip) for (const f of s.faces) { const b = pos.length / 3; for (const i of f) pos.push(s.verts[i].x, s.verts[i].y, s.verts[i].z); for (let i = 2; i < f.length; i++) idx.push(b, b + i - 1, b + i); }
+    const skin = world.shell?.mesh; if (skin) for (let i = 0, b = pos.length / 3; i < skin.count; i++) if (skin.tag[i] & CLIP) { for (let k = i * 9; k < i * 9 + 9; k++) pos.push(skin.v[k]); idx.push(b, b + 1, b + 2); b += 3; }
     const make = (links: OffMeshConnectionParams[]): [NavMesh, NavMeshQuery] => {
       const r = generateSoloNavMesh(pos, idx, {
         cs: CS, ch: CH, walkableRadius: map.id==='mirage'?2:Math.round((HULL + 0.2) / CS), walkableHeight: Math.ceil(STAND_H / CH), walkableClimb: Math.floor(STEP_H / CH), walkableSlopeAngle: 44,

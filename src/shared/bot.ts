@@ -1,6 +1,6 @@
 import { BehaviourTree, State } from 'mistreevous';
 import { tuned } from './maps/builder.ts';
-import { Btn, DT, U } from './constants.ts';
+import { Btn, DT, HULL, STEP_H, U } from './constants.ts';
 import { type Vec3, v3, angDiff, anglesTo, clamp, clone, dirFrom, dist, dist2d, dot, len2d, mad, normalize, rng, sub, DEG } from './math.ts';
 import { joints } from './combat.ts';
 import { activeGun, activeWeapon, eyePos, inaccuracy, type Cmd, type PlayerState } from './player.ts';
@@ -155,6 +155,12 @@ export class Bot implements Brain {
   }
   /** Contra-strafe: aperta o oposto da velocidade até parar. */
   private brake(): number { const v = this.p.vel; return len2d(v) > 60 * U ? this.keys(-v.x, -v.z) : 0; }
+  /** Ombro raspando num batente: anda de lado até o vão ficar livre. */
+  private around(dx: number, dz: number): [number, number] {
+    const w = this.m.world, h = 0.55, at = v3(this.p.pos.x, this.p.pos.y + STEP_H + 0.04 + h, this.p.pos.z), hit = (x: number, z: number, u: number, v: number) => w.sweep(v3(x, at.y, z), v3(x + u, at.y, z + v), HULL, h, HULL).fraction < 1;
+    if (hit(at.x, at.z, dx * 0.45, dz * 0.45)) for (const k of [0.1, 0.22, 0.4]) for (const s of [1, -1]) { const u = -dz * s * k, v = dx * s * k; if (!hit(at.x, at.z, u, v) && !hit(at.x + u, at.z + v, dx * 0.45, dz * 0.45)) return [dx * 0.25 - dz * s, dz * 0.25 + dx * s]; }
+    return [dx, dz];
+  }
   private follow(): number {
     const { m, p, t } = this; while (this.pi < this.path.length && dist2d(p.pos, this.path[this.pi]) < (this.pi === this.path.length - 1 ? 0.35 : 0.5)) this.pi++;
     if (this.pi >= this.path.length) { if (t > this.repathAt && this.goal && dist2d(p.pos, this.goal) > 2.5) this.go(this.goal, this.key); return 0; }
@@ -164,10 +170,11 @@ export class Bot implements Brain {
         Math.min(Math.abs(q.x-vent[0].x),Math.abs(q.x-vent[1].x))<0.6 && Math.abs(q.z-vent[0].z)<0.48) {
       // Centralize no vão antes de agachar e só levante depois de sair pelo outro lado.
       const error=vent[0].z-p.pos.z;
-      return Btn.CROUCH | (Math.abs(error)>0.09 ? this.keys(dx*0.36,Math.sign(error)) : this.keys(dx,0));
+      return Btn.CROUCH | (Math.abs(error)>0.15 ? this.keys(dx*0.36,Math.sign(error)) : this.keys(dx,0));
     }
     // desvia de companheiros: jogadores são sólidos
     for (const o of m.clients.values()) { if (o === this.c || !o.p.alive) continue; const ox = o.p.pos.x - p.pos.x, oz = o.p.pos.z - p.pos.z, d = Math.hypot(ox, oz); if (d > 1.25 || d < 0.01 || Math.abs(o.p.pos.y - p.pos.y) > 1.5 || (ox * dx + oz * dz) / d < 0.3) continue; const s = dx * oz - dz * ox > 0 || (Math.abs(dx * oz - dz * ox) < 0.05 && this.c.p.id % 2) ? -1 : 1; dx += -dz * s * 0.9; dz += dx * s * 0.9; }
+    if (m.map.shell) [dx, dz] = this.around(dx, dz);
     if (t < this.dodgeAt) { const a = dx; dx = dx * 0.2 - dz * this.dodge; dz = dz * 0.2 + a * this.dodge; }
     if (t - this.stuckAt > 0.5) { if (dist2d(p.pos, this.stuckPos) < 0.3) { if (this.jumpAt > t - 1.6) { this.dodge = this.r() < 0.5 ? -1 : 1; this.dodgeAt = t + 0.35; this.go(this.goal!, this.key); } this.jumpAt = t; } this.stuckAt = t; this.stuckPos = clone(p.pos); }
     return this.keys(dx, dz) | (m.map.crawl && t-this.jumpAt<0.05 ? Btn.JUMP : 0);
@@ -204,7 +211,7 @@ export class Bot implements Brain {
       if (n.rest || (fire && step.floor && step.floor.y >= 0.866)) break;
     }
     const d = q.kind==='flash' ? dist(n.pos,head(q.to,2.4)) : dist(n.pos,q.to); if (d < q.d) { q.d = d; q.best = q.deg; } if ((q.deg += 3) <= 74 && q.d > 0.8) return;
-    this.calc = null; if (q.d >= 3.2) return; const th = { yaw, pitch: q.best * DEG, kind: q.kind, until: this.t + 3 }; if (q.hold) this.ready.push({ ...th, from: q.from }); else this.throwing = th;
+    this.calc = null; if (q.d >= 3.2) { if (this.pi < this.path.length) this.used.delete(q.tag); /* ainda chegando: tenta de novo do lugar certo */ return; } const th = { yaw, pitch: q.best * DEG, kind: q.kind, until: this.t + 3 }; if (q.hold) this.ready.push({ ...th, from: q.from }); else this.throwing = th;
   }
   /** Granadas da jogada, preparadas enquanto a equipe se junta e soltas na entrada, e as de oportunidade, em quem se sabe onde está. */
   private utility(o?: Order): void {

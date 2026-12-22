@@ -11,6 +11,9 @@ import { SKILLS, type Difficulty } from '../shared/skills.ts';
 import { World } from '../shared/world.ts';
 import { GEAR, SIDE_NAME, WEAPON_LIST, gearPrice, sells } from '../shared/weapons.ts';
 import { NET_VERSION, cleanName, pack, readCode, unpack, CODE_LEN, type ToGuest, type ToHost } from '../shared/net.ts';
+import type { GameMap } from '../shared/maps/builder.ts';
+import { loadMap } from './shell.ts';
+import { mirageMesh } from './render/mirageMesh.ts';
 import { GuestSession, LocalSession, loadBots, type MatchSetup, type Session } from './session.ts';
 import { MAX_TEAM, lossPay } from '../shared/match.ts';
 import { joinRoom, openRoom, type NetError, type Wire } from './net.ts';
@@ -47,18 +50,22 @@ const icons = makeIcons(); setPics(icons); void knivesReady.then(() => { Object.
 // ------------------------------------------------------------------ vitrine
 let show: { scene: THREE.Scene; map: string; sun: THREE.DirectionalLight } | null = null;
 const showCam = new THREE.PerspectiveCamera(36, 1, 0.1, 200), hero = new Character(0), rival = new Character(1);
-function showcase(): void {
+/** Física e desenho do mapa prontos: os importados baixam a malha antes. */
+const prepare = async (map: GameMap): Promise<void> => { if (map.shell) { await loadMap(map); await mirageMesh(); } };
+async function showcase(): Promise<void> {
   if (show?.map === settings.map) return;
-  const map = getMap(settings.map), scene = new THREE.Scene(), sun = lights(scene, map); scene.add(buildWorld(map, new World(map.solids)), hero.root, rival.root); show = { scene, map: settings.map, sun };
+  const map = getMap(settings.map); try { await prepare(map); } catch (e) { console.warn('Mirage', e); return; } if (settings.map !== map.id || show?.map === map.id) return;
+  const scene = new THREE.Scene(), sun = lights(scene, map); scene.add(buildWorld(map, new World(map.solids)), hero.root, rival.root); show = { scene, map: settings.map, sun };
 }
 function drawShow(t: number, dt: number): void {
-  const m = getMap(settings.map), s = m.stage ?? m.spawns[0][0], f = new THREE.Vector3(-Math.sin(s.yaw), 0, -Math.cos(s.yaw)), r = new THREE.Vector3(-f.z, 0, f.x), c = new THREE.Vector3(s.x, s.y, s.z).addScaledVector(f, 2.2), wide = innerWidth > 900;
+  if (!show) return;
+  const m = getMap(show.map), s = m.stage ?? m.spawns[0][0], f = new THREE.Vector3(-Math.sin(s.yaw), 0, -Math.cos(s.yaw)), r = new THREE.Vector3(-f.z, 0, f.x), c = new THREE.Vector3(s.x, s.y, s.z).addScaledVector(f, 2.2), wide = innerWidth > 900;
   hero.root.position.copy(c).addScaledVector(r, -0.42); rival.root.position.copy(c).addScaledVector(r, 0.55).addScaledVector(f, 0.5);
   const v = { pitch: -0.12 + Math.sin(t) * 0.01, crouch: 0, speed: 0, moveX: 0, moveZ: 0, ground: true, reloading: false, kick: 0, alive: true, deadT: 0, deadDir: 1 };
   hero.update({ ...v, yaw: s.yaw + Math.PI - 0.5, weapon: 'ak47' }, dt); rival.update({ ...v, yaw: s.yaw + Math.PI + 0.45, weapon: 'm4a1s' }, dt);
   showCam.aspect = innerWidth / innerHeight; showCam.position.copy(c).addScaledVector(f, -3.7).addScaledVector(r, Math.sin(t * 0.25) * 0.12); showCam.position.y = s.y+1.45; showCam.lookAt(c.x, s.y+1.02, c.z);
   if (wide) showCam.setViewOffset(innerWidth, innerHeight, -310, 0, innerWidth, innerHeight); else showCam.clearViewOffset();
-  showCam.updateProjectionMatrix(); pipe.render(show!.scene, showCam);
+  showCam.updateProjectionMatrix(); pipe.render(show.scene, showCam);
 }
 
 // --------------------------------------------------------------------- menu
@@ -90,7 +97,7 @@ menu.addEventListener('click', (ev) => {
   if (d.n || d.r) { const k = pre(); if (d.r) settings[`${k}R`] = +d.r; else { const q = `${k}${d.n![0] as 'A' | 'B'}` as const; settings[q] = int(settings[q] + (d.n![1] === '+' ? 1 : -1), 1, MAX_TEAM); } save(); drawMenu(); const f = document.querySelector<HTMLButtonElement>(d.r ? `[data-r="${d.r}"]` : `[data-n="${d.n}"]`); (f?.disabled ? f.parentElement!.querySelector<HTMLButtonElement>('button:not(:disabled)') : f)?.focus(); return; }
   const sel = d.mode ? `[data-mode=${d.mode}]` : d.map ? `[data-map=${d.map}]` : d.eco !== undefined ? `[data-eco="${d.eco}"]` : `[data-diff=${d.diff}]`;
   if (d.mode) settings.mode = d.mode; if (d.map) settings.map = d.map; fixMap(); if (d.diff) settings.diff = d.diff; if (d.eco !== undefined) { if (settings.mode === 'bomba') settings.boEco = !!d.eco; else settings.economy = !!d.eco; }
-  save(); drawMenu(); $(sel).focus(); showcase();
+  save(); drawMenu(); $(sel).focus(); void showcase();
 });
 
 /** Partida rodando neste navegador, com as escolhas do menu. */
@@ -98,7 +105,8 @@ const local = (o: { guest?: { name: string; wire: Wire }; room?: boolean } = {})
 /** Os bots vêm num pacote separado; na primeira vez ele pode ainda estar baixando. */
 async function play(): Promise<void> {
   if (loading) return; trouble = '';
-  if (!MODES[settings.mode as ModeId].train && !MODES[settings.mode as ModeId].practice) { loading = true; drawMenu(); try { await loadBots(); await new Promise((r) => setTimeout(r, 30)); } catch { trouble = 'Não deu para baixar os bots. Verifique a internet e tente de novo.'; } loading = false; if (trouble) { drawMenu(); return; } if (game || open) { drawMenu(); return; } }
+  const map = getMap(settings.map), bots = !MODES[settings.mode as ModeId].train && !MODES[settings.mode as ModeId].practice;
+  if (bots || map.shell) { loading = true; drawMenu(); try { await prepare(map); if (bots) await loadBots(); await new Promise((r) => setTimeout(r, 30)); } catch { trouble = 'Não deu para baixar o mapa ou os bots. Verifique a internet e tente de novo.'; } loading = false; if (trouble) { drawMenu(); return; } if (game || open) { drawMenu(); return; } }
   start(local());
 }
 
@@ -111,6 +119,7 @@ const NET_MSG: Record<NetError, string> = {
 function endRoom(): void { attempt++; room?.stop(); room = null; }
 async function host(): Promise<void> {
   endRoom(); const my = attempt; panel('host'); if (total() > 2) loadBots().catch(() => {});
+  try { await prepare(getMap(settings.map)); } catch { if (my === attempt) panel('host', NET_MSG.rede); return; } if (my !== attempt) return;
   // com a partida rodando, perder o servidor de códigos só impede gente nova de entrar
   const fail = (e: NetError) => { if (my !== attempt) return; if (game) { room = null; return; } endRoom(); panel('host', NET_MSG[e]); };
   try {
@@ -136,12 +145,15 @@ async function join(raw: string): Promise<void> {
   endRoom(); const my = attempt; panel('join', '', code, true);
   try {
     const w = await joinRoom(code); if (my !== attempt) { w.close(); return; }
-    const t = setTimeout(() => { w.close(); if (my === attempt) panel('join', NET_MSG.rede, code); }, 10000), stop = (e: NetError) => { clearTimeout(t); w.onclose = () => {}; w.close(); if (my === attempt) panel('join', NET_MSG[e], code); };
+    let closed = false; const t = setTimeout(() => { w.close(); if (my === attempt) panel('join', NET_MSG.rede, code); }, 10000), stop = (e: NetError) => { closed = true; clearTimeout(t); w.onclose = () => {}; w.close(); if (my === attempt) panel('join', NET_MSG[e], code); };
     w.onclose = () => stop('rede');
     w.onmsg = (s) => {
       const m = unpack<ToGuest>(s); if (!m) return; if (m.t === 'no') { stop(m.why === 'cheia' ? 'cheia' : 'versao'); return; } if (m.t !== 'go') return;
       clearTimeout(t); if (m.v !== NET_VERSION || !MAP_IDS.includes(m.map as never) || !Object.hasOwn(MODES, m.mode) || !m.snap?.you) { stop('versao'); return; }
-      attempt++; start(new GuestSession(getMap(m.map), m.mode as ModeId, m.snap, w));
+      const map = getMap(m.map), mode = m.mode as ModeId; let snap = m.snap;
+      // enquanto o mapa baixa, responde aos sinais do anfitrião para não ser dado como caído
+      w.onmsg = (r) => { const k = unpack<ToGuest>(r); if (k?.t === 'p') w.fast(pack({ t: 'o', s: k.s })); else if (k?.t === 'go' && k.snap?.you) snap = k.snap; };
+      prepare(map).then(() => { if (my !== attempt || closed) return; attempt++; start(new GuestSession(map, mode, snap, w)); }, () => stop('rede'));
     };
     w.rel(pack({ t: 'hi', v: NET_VERSION, name: cleanName(settings.name) }));
   } catch (e) { if (my === attempt) panel('join', NET_MSG[(e as Error).message as NetError] ?? NET_MSG.rede, code); }
@@ -335,7 +347,7 @@ document.addEventListener('pointerlockchange', () => { if (!game) return; if (lo
 addEventListener('beforeunload', (ev) => { if (game && game.snap.m.phase !== 'over') ev.preventDefault(); });
 addEventListener('pagehide', () => { game?.s.leave(); });
 
-drawMenu(); showcase(); setTimeout(warmGloves, 500); setTimeout(() => { loadBots().catch(() => {}); }, 1500); void document.fonts.ready.then(() => { for (const id of MAP_IDS) thumbs[id] = drawPlan(getMap(id), 240, 180).canvas.toDataURL(); if (!game) drawMenu(); });
+drawMenu(); void showcase(); setTimeout(warmGloves, 500); setTimeout(() => { loadBots().catch(() => {}); }, 1500); void document.fonts.ready.then(() => { for (const id of MAP_IDS) thumbs[id] = drawPlan(getMap(id), 240, 180).canvas.toDataURL(); if (!game) drawMenu(); });
 const invite = readCode(location.search.includes('sala=') ? location.href : ''); if (invite) panel('join', '', invite);
 
 let last = performance.now(), due = 0, seen = '', boardAt = 0;

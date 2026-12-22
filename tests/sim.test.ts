@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMap, MAPS } from '../src/shared/maps/index.ts';
+import { MAPS } from '../src/shared/maps/index.ts';
+import { readyMap } from './malha.ts';
 import { World } from '../src/shared/world.ts';
 import { initNav, navFor } from '../src/shared/nav.ts';
 import { Match } from '../src/shared/match.ts';
@@ -19,7 +20,7 @@ const cmd = (seq: number, b: number): Cmd => ({ seq, b, yaw: 0, pitch: 0, sel: '
 const flat = () => new World([]);
 
 for (const id of [...MAPS.duelo, ...MAPS.bomba]) test(`mapa ${id}: nascimentos livres, sem visão direta, tudo alcançável`, () => {
-  const m = getMap(id), w = new World(m.solids, m.ladders), nav = navFor(m, w);
+  const m = readyMap(id), w = new World(m.solids, m.ladders), nav = navFor(m, w);
   const all = [...m.spawns.flat(), ...m.bombSpawns.flat(), ...m.dmSpawns];
   for (const s of all) {
     const c = v3(s.x, s.y + 0.02 + STAND_H / 2, s.z);
@@ -32,7 +33,7 @@ for (const id of [...MAPS.duelo, ...MAPS.bomba]) test(`mapa ${id}: nascimentos l
   for (const s of m.sites) assert.ok(nav.path(all[0], v3((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2)), `ponto ${s.name}`);
 });
 
-const arena = () => new World([{ ...getMap('ringue').solids[0], verts: getMap('ringue').solids[0].verts.map((v) => v3(v.x * 9, v.y, v.z * 9)) }]);
+const arena = () => new World([{ ...readyMap('ringue').solids[0], verts: readyMap('ringue').solids[0].verts.map((v) => v3(v.x * 9, v.y, v.z * 9)) }]);
 const dude = (id = 'knife') => {
   const p = newPlayer(1, 'x', 0); p.alive = true; p.pos = v3(0, 0.001, 0);
   if (id !== 'knife') { const w = WEAPONS[id]; p.guns[w.slot - 1] = makeGun(id); p.slot = w.slot; }
@@ -78,7 +79,7 @@ test('movimento: pular seguido cansa (stamina) e apertar agachar várias vezes t
 });
 
 test('escada: sobe olhando para cima', () => {
-  const m = getMap('porto'), w = new World(m.solids, m.ladders), l = m.ladders[0], p = dude();
+  const m = readyMap('porto'), w = new World(m.solids, m.ladders), l = m.ladders[0], p = dude();
   p.pos = v3(l.min.x + l.facing.x * 0.45, 0.01, (l.min.z + l.max.z) / 2);
   run(p, w, 110, Btn.FWD, () => (l.facing.x < 0 ? -Math.PI / 2 : Math.PI / 2)); // pitch 0: reto
   assert.ok(p.pos.y > 2.5, `altura ${p.pos.y}`);
@@ -127,7 +128,7 @@ test('rajada, revólver e Zeus', () => {
 });
 
 test('duelo grátis: colete, capacete e qualquer arma sem gastar', () => {
-  const map = getMap('ringue'), m = new Match({ map, mode: 'duelo' }), a = m.addPlayer('a', 0), b = m.addPlayer('b', 1);
+  const map = readyMap('ringue'), m = new Match({ map, mode: 'duelo' }), a = m.addPlayer('a', 0), b = m.addPlayer('b', 1);
   for (const c of [a, b]) { assert.equal(c.p.armor, 100); assert.ok(c.p.helmet); }
   for (const w of WEAPON_LIST) if (!['knife', 'nade'].includes(w.cls)) { assert.ok(m.buy(a, w.id), w.id); assert.equal(a.p.money, 800); }
   const eco = new Match({ map, mode: 'duelo', economy: true }), c = eco.addPlayer('c', 0); eco.addPlayer('d', 1);
@@ -146,14 +147,14 @@ test('dano: AK mata com um tiro na cabeça; M4A1-S contra capacete não', () => 
 
 test('mapas 1v1: os dois lados são iguais e o nascimento tem cobertura na frente', () => {
   for (const id of ['poeira', 'jardim', 'ringue'] as const) {
-    const m = getMap(id), w = new World(m.solids), h = (x: number, z: number) => w.ground(v3(x, 3.3, z), 5).pos.y, [x0, z0, x1, z1] = m.bounds;
+    const m = readyMap(id), w = new World(m.solids), h = (x: number, z: number) => w.ground(v3(x, 3.3, z), 5).pos.y, [x0, z0, x1, z1] = m.bounds;
     for (let x = x0 + 0.7; x < x1; x += 0.9) for (let z = z0 + 0.7; z < z1; z += 0.9) if (Math.abs(h(x, z) - h(-x, -z)) > 0.1) { let near = false; for (const [a, b] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) near ||= Math.abs(h(x, z) - h(-x + a, -z + b)) < 0.1; assert.ok(near, `${id}: diferente em ${x.toFixed(1)},${z.toFixed(1)}`); }
     assert.equal(m.spawns[0].length, 3); assert.ok(m.spawns[0].every((s) => Math.abs(s.x) > 15));
   }
 });
 
 test('treino: alvos voltam em outro lugar, não atiram e as regras da parede valem', () => {
-  const map = getMap('treino'), m = new Match({ map, mode: 'treino', world: new World(map.solids), seed: 3, economy: false }), you = m.addPlayer('eu', 0);
+  const map = readyMap('treino'), m = new Match({ map, mode: 'treino', world: new World(map.solids), seed: 3, economy: false }), you = m.addPlayer('eu', 0);
   for (let i = 0; i < 10; i++) m.addPlayer('Alvo', 1, new Dummy(i)); m.tick(); m.tick(); assert.equal(m.phase, 'live');
   const dummies = () => [...m.clients.values()].filter((c) => c.brain);
   for (const move of ['parado', 'lados', 'tudo'] as const) for (const dist of ['perto', 'medio', 'longe', 'misto'] as const) for (const arc of [90, 180, 240] as const) {

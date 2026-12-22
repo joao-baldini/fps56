@@ -1,17 +1,16 @@
 import * as THREE from 'three';
 import type { MatId } from '../../shared/materials.ts';
 import { VISTA } from '../../shared/maps/mirage.ts';
+import { outside } from '../../shared/maps/shell.ts';
+import { meshData } from '../shell.ts';
 import { tileSize } from './textures.ts';
 
 type Batch = {mat:MatId; geo:THREE.BufferGeometry};
 let pending: Promise<Batch[]> | undefined;
 
-/** Só baixa a malha detalhada ao selecionar o mapa. A física não depende da rede. */
+/** Monta as cores e materiais da malha que a física também usa. */
 export function mirageMesh(): Promise<Batch[]> {
-  return pending ??= fetch(new URL('./mirage.bin', import.meta.url)).then(r=>{
-    if (!r.ok) throw new Error('Mirage HTTP '+r.status);
-    return r.arrayBuffer();
-  }).then(decode).catch(e=>{pending=undefined;throw e;});
+  return pending ??= meshData().then(decode).catch(e=>{pending=undefined;throw e;});
 }
 
 /** Peça solta da malha: triângulos do mesmo material que se tocam. Medidas em unidades do arquivo. */
@@ -123,21 +122,4 @@ function decode(data:ArrayBuffer):Batch[] {
       geo.setAttribute(name,new THREE.InterleavedBufferAttribute(buffer,n,k));
     return {mat,geo};
   });
-}
-
-/** Pedaços de um polígono convexo fora do volume da vista. */
-function outside(poly:number[][],[x0,x1,y0,y1,z]:number[]):number[][][] {
-  if(poly.every(q=>q[0]<=x0)||poly.every(q=>q[0]>=x1)||poly.every(q=>q[1]<=y0)||poly.every(q=>q[1]>=y1)||poly.every(q=>q[2]<=z))return [poly];
-  const keep:number[][][]=[];let rest=poly;
-  for(const [axis,at,sign] of [[0,x0,1],[0,x1,-1],[1,y0,1],[1,y1,-1],[2,z,1]]){
-    const inside:number[][]=[],out:number[][]=[];
-    rest.forEach((a,i)=>{
-      const b=rest[(i+1)%rest.length],s=(a[axis]-at)*sign,t=(b[axis]-at)*sign;
-      if(s>=0)inside.push(a);if(s<=0)out.push(a);
-      if(s*t<0){const m=a.map((v,k)=>v+(b[k]-v)*s/(s-t));inside.push(m);out.push(m);}
-    });
-    if(out.length>2)keep.push(out);
-    rest=inside;if(rest.length<3)break;
-  }
-  return keep;
 }

@@ -26,7 +26,7 @@ export interface Spawn { x: number; y: number; z: number; yaw: number }
 export interface Site { name: 'A' | 'B'; x0: number; z0: number; x1: number; z1: number; y: number }
 
 /** Piso de um trecho, para o radar mostrar onde se anda e a altura de cada lugar. */
-export interface Floor { x0: number; z0: number; x1: number; z1: number; y: number; roof?: boolean }
+export interface Floor { x0: number; z0: number; x1: number; z1: number; y: number; roof?: boolean; /** Objeto em cima do piso: 1 baixo, 2 alto. */ block?: number }
 
 export interface Place { name: string; x0: number; z0: number; x1: number; z1: number }
 
@@ -60,6 +60,8 @@ export interface GameMap {
   kind: 'duelo' | 'grande' | 'bomba' | 'treino';
   theme: Theme;
   solids: Solid[];
+  /** A física usa a malha desenhada (maps/shell.ts), que precisa ser baixada antes. */
+  shell?: boolean;
   ladders: Ladder[];
   props: Prop[];
   /** Duelo: um lado por equipe, com distâncias iguais. */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cleanAction, cleanCmds, cleanName, newCode, pack, readCode, unpack, NET_VERSION, type ToGuest, type ToHost } from '../src/shared/net.ts';
 import { GuestSession, LocalSession, loadBots } from '../src/client/session.ts';
 import type { Wire } from '../src/client/net.ts';
-import { getMap } from '../src/shared/maps/index.ts';
+import { readyMap } from './malha.ts';
 import { slim, unslim } from '../src/shared/protocol.ts';
 import { Btn, DT } from '../src/shared/constants.ts';
 import type { Cmd } from '../src/shared/player.ts';
@@ -25,7 +25,7 @@ test('mensagens de fora não trazem HTML, protótipo nem números inválidos', (
 
 test('faca: o convidado escolhe a aparência, o anfitrião mostra e valor inválido vira a padrão', () => {
   assert.deepEqual(cleanAction({ a: 'knife', item: 'karambit' }), { a: 'knife', item: 'karambit' }); assert.deepEqual(cleanAction({ a: 'knife', item: 'constructor' }), { a: 'knife', item: 'padrao' });
-  const h = new LocalSession(getMap('ringue'), 'duelo', { name: 'A', economy: false }); h.act({ a: 'knife', item: 'butterfly' }); h.step({ seq: 1, b: 0, yaw: 0, pitch: 0, sel: '', rt: 0 });
+  const h = new LocalSession(readyMap('ringue'), 'duelo', { name: 'A', economy: false }); h.act({ a: 'knife', item: 'butterfly' }); h.step({ seq: 1, b: 0, yaw: 0, pitch: 0, sel: '', rt: 0 });
   assert.equal(h.snap.players.find((p) => p.id === h.me.id)!.knife, 'butterfly');
 });
 
@@ -37,7 +37,7 @@ function link(delay: number, loss: number): { a: Wire; b: Wire; tick(): void } {
   return { a, b, tick() { n++; for (let i = 0; i < q.length;) if (q[i].at <= n) { const [m] = q.splice(i, 1); m.to.onmsg(m.s); } else i++; } };
 }
 test('sala: convidado com 125 ms de ida e volta e 10 % de perda anda, atira e acerta igual ao anfitrião', () => {
-  const l = link(4, 0.1), map = getMap('ringue'); let go: Extract<ToGuest, { t: 'go' }> | null = null;
+  const l = link(4, 0.1), map = readyMap('ringue'); let go: Extract<ToGuest, { t: 'go' }> | null = null;
   l.b.onmsg = (s) => { const m = unpack<ToGuest>(s); if (m?.t === 'go') go = m; };
   const h = new LocalSession(map, 'duelo', { name: 'A', economy: false, guest: { name: 'B', wire: l.a } }); for (let i = 0; i < 5; i++) l.tick();
   assert.ok(go); const f = go as Extract<ToGuest, { t: 'go' }>; assert.equal(f.v, NET_VERSION); const g = new GuestSession(map, 'duelo', f.snap, l.b); assert.equal(g.me.id, 2);
@@ -58,12 +58,12 @@ test('sala: convidado com 125 ms de ida e volta e 10 % de perda anda, atira e ac
   h.leave(); assert.equal(g.closed, 'caiu');
 });
 test('tamanho dos pacotes: um estado cabe em poucos kB', () => {
-  const size = (map: 'poeira' | 'medina', mode: 'duelo' | 'mata') => { const { players, ...s } = new LocalSession(getMap(map), mode, { name: 'A', economy: false }).snap; assert.deepEqual(unslim(JSON.parse(JSON.stringify(slim(players)))), JSON.parse(JSON.stringify(players))); return pack({ t: 's', s, pl: slim(players) }).length; };
+  const size = (map: 'poeira' | 'medina', mode: 'duelo' | 'mata') => { const { players, ...s } = new LocalSession(readyMap(map), mode, { name: 'A', economy: false }).snap; assert.deepEqual(unslim(JSON.parse(JSON.stringify(slim(players)))), JSON.parse(JSON.stringify(players))); return pack({ t: 's', s, pl: slim(players) }).length; };
   const a = size('poeira', 'duelo'), b = size('medina', 'mata'); console.log('estado:', a, 'bytes com 2,', b, 'bytes com 12'); assert.ok(a < 3000 && b < 5000);
   for (const bad of [null, {}, [1], [[1, 2]], Array(17).fill([])]) assert.equal(unslim(bad), null);
 });
 test('mata-mata em sala: gente entra no lugar de bots, o total fica em 12 e a saída devolve o bot', () => {
-  const map = getMap('usina'), h = new LocalSession(map, 'mata', { name: 'Ana', economy: false, room: true }), list = () => [...h.match.clients.values()], count = () => list().length, humans = (t: number) => list().filter((c) => !c.brain && c.p.team === t).length;
+  const map = readyMap('usina'), h = new LocalSession(map, 'mata', { name: 'Ana', economy: false, room: true }), list = () => [...h.match.clients.values()], count = () => list().length, humans = (t: number) => list().filter((c) => !c.brain && c.p.team === t).length;
   let seq = 0; const gs: GuestSession[] = [], ls: ReturnType<typeof link>[] = [], turn = () => { seq++; h.step({ seq, b: 0, yaw: 0, pitch: 0, sel: '', rt: h.rt }); for (const l of ls) l.tick(); for (const g of gs) { g.step({ seq, b: Btn.FWD, yaw: g.me.yaw, pitch: 0, sel: '', rt: g.rt }); g.advance(DT, 1); } };
   assert.equal(count(), 12); assert.equal(new Set(list().map((c) => c.p.name)).size, 12);
   const enter = (name: string) => { const l = link(3, 0.05); let go: Extract<ToGuest, { t: 'go' }> | null = null; l.b.onmsg = (s) => { const m = unpack<ToGuest>(s); if (m?.t === 'go') go = m; }; h.join(name, l.a); for (let i = 0; i < 4; i++) l.tick(); assert.ok(go); gs.push(new GuestSession(map, 'mata', (go as Extract<ToGuest, { t: 'go' }>).snap, l.b)); ls.push(l); };
@@ -73,7 +73,7 @@ test('mata-mata em sala: gente entra no lugar de bots, o total fica em 12 e a sa
   for (let i = gs.length; !h.full; i++) enter(`P${i}`); assert.equal(count(), 12); assert.equal(humans(0) + humans(1), 12); h.leave(); assert.ok(gs.every((g) => g.closed === 'caiu'));
 });
 test('sala 2 contra 5: amigos ficam na sua equipe, só o anfitrião mexe nos bots e qualquer um troca de equipe', () => {
-  const map = getMap('poeira'), h = new LocalSession(map, 'duelo', { name: 'Ana', economy: false, room: true, slots: [2, 5], target: 5 }), side = (t: number) => [...h.match.clients.values()].filter((c) => c.p.team === t), l = link(1, 0);
+  const map = readyMap('poeira'), h = new LocalSession(map, 'duelo', { name: 'Ana', economy: false, room: true, slots: [2, 5], target: 5 }), side = (t: number) => [...h.match.clients.values()].filter((c) => c.p.team === t), l = link(1, 0);
   assert.deepEqual([side(0).length, side(1).length], [2, 5]); assert.equal(h.snap.m.target, 5); let go: Extract<ToGuest, { t: 'go' }> | null = null; l.b.onmsg = (s) => { const m = unpack<ToGuest>(s); if (m?.t === 'go') go = m; };
   h.join('Bia', l.a); for (let i = 0; i < 3; i++) l.tick(); const g = new GuestSession(map, 'duelo', (go as unknown as Extract<ToGuest, { t: 'go' }>).snap, l.b); assert.equal(g.me.team, 0); assert.ok(side(0).every((c) => !c.brain)); assert.ok(!h.full);
   const turn = () => { for (let i = 0; i < 4; i++) { l.tick(); h.step({ seq: h.match.tickN + 1, b: 0, yaw: 0, pitch: 0, sel: '', rt: h.rt }); } };
@@ -85,7 +85,7 @@ test('sala 2 contra 5: amigos ficam na sua equipe, só o anfitrião mexe nos bot
 });
 
 test('Bomba 5v5 mantém o convidado com o anfitrião, preserva o quinteto e entrega o chat', () => {
-  const map = getMap('cais'), h = new LocalSession(map,'bomba',{ name:'Ana',economy:true,room:true,slots:[5,5] });
+  const map = readyMap('cais'), h = new LocalSession(map,'bomba',{ name:'Ana',economy:true,room:true,slots:[5,5] });
   const l = link(1,0), m = h.match;
   const enemy = () => [...m.clients.values()].filter(c=>c.p.team!==h.me.team).map(c=>c.p.name);
   const lineup = enemy();

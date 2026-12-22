@@ -4,14 +4,21 @@
  * Copyright 2026 unsurf
  * SPDX-License-Identifier: Apache-2.0
  */
-// Modificado para o RIXA: `extra` guarda sólidos móveis (outros jogadores), testados depois do cenário.
+// Modificado para o RIXA: `extra` guarda sólidos móveis (outros jogadores) e `mesh` os triângulos do cenário, testados depois dos brushes.
 import type { Vec3 } from '../../math/vec3.ts';
 import { boxInBrush, createTraceResult, sweepBounds, traceBox, traceBoxCandidates, traceMore } from '../Collision/Collision.ts';
 import type { Brush, LadderVolume, TraceResult } from '../Collision/Collision.types.ts';
 import { GRID_MIN_BRUSHES } from '../SpatialGrid/SpatialGrid.config.ts';
 import { SpatialGrid } from '../SpatialGrid/SpatialGrid.ts';
 
+/** Cenário em triângulos: recorta um resultado pronto e diz se uma caixa parada encosta em algo. */
+export interface MeshClip {
+  clip(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, out: TraceResult): void;
+  touches(origin: Vec3, mins: Vec3, maxs: Vec3): boolean;
+}
+
 export class World {
+  mesh: MeshClip | null = null;
   solids: Brush[] = [];
   ladders: LadderVolume[] = [];
   /** Moving solids (other players); never indexed. */
@@ -53,12 +60,14 @@ export class World {
   }
 
   private clipExtra(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, out: TraceResult): TraceResult {
+    if (this.mesh !== null) this.mesh.clip(start, end, mins, maxs, out);
     return this.extra.length === 0 ? out : traceMore(start, end, mins, maxs, this.extra, out);
   }
 
   /** Can a hull of mins/maxs exist at origin without intersecting the world? */
   isPositionFree(origin: Vec3, mins: Vec3, maxs: Vec3): boolean {
     for (const b of this.extra) if (boxInBrush(origin, mins, maxs, b)) return false;
+    if (this.mesh !== null && this.mesh.touches(origin, mins, maxs)) return false;
     const grid = this.index();
     if (grid !== null) {
       sweepBounds(origin, origin, mins, maxs, this.bounds);

@@ -37,27 +37,25 @@ function ao(w: World, p: Vec3, n: Vec3): number {
   return 0.34 + 0.66 * (s / HEMI.length);
 }
 
+/** Pintura que acompanha o relevo: um quadriculado assentado no piso, sem subir em caixa nem parede. */
+function drape(w: World, s: GameMap['sites'][number]): THREE.BufferGeometry {
+  const N = 56, X = s.x1 - s.x0, Z = s.z1 - s.z0, g = new THREE.PlaneGeometry(X, Z, N, N), p = g.attributes.position, at = (x: number, z: number) => { const h = w.ray({ x, y: s.y + 0.45, z }, { x: 0, y: -1, z: 0 }, 0.9)[0]; return h ? 0.45 - h.enter : 0; };
+  for (let i = 0; i < p.count; i++) p.setZ(i, at((s.x0 + s.x1) / 2 + p.getX(i), (s.z0 + s.z1) / 2 - p.getY(i)));
+  const ix = g.index!, keep: number[] = []; for (let i = 0; i < ix.count; i += 3) { const t = [0, 1, 2].map((k) => ix.getX(i + k)), h = t.map((k) => p.getZ(k)); if (Math.max(...h) < 0.3 && Math.max(...h) - Math.min(...h) < 0.12) keep.push(...t); }
+  g.setIndex(keep); return g;
+}
+
 /** Uma malha por material, com oclusão gravada nos vértices: poucas chamadas de desenho por quadro. */
 export function buildWorld(map: GameMap, world: World): THREE.Group {
   const root = new THREE.Group(), bins = new Map<MatId, { p: number[]; n: number[]; u: number[]; c: number[] }>(), col = new THREE.Color();
   if (map.id==='mirage') {
-    // Mostra a malha física enquanto chegam os detalhes ou se a conexão cair.
-    const proxy=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshLambertMaterial({color:0xf1eee6}),map.solids.length);
-    const transform=new THREE.Matrix4();
-    map.solids.forEach((s,i)=>{
-      const lo=s.verts[7],hi=s.verts[1];
-      transform.makeScale(hi.x-lo.x,hi.y-lo.y,hi.z-lo.z);
-      transform.setPosition((hi.x+lo.x)/2,(hi.y+lo.y)/2,(hi.z+lo.z)/2);
-      proxy.setMatrixAt(i,transform);
-    });
-    root.add(proxy, windowTribute(), cyclades(world));
+    root.add(windowTribute(), cyclades(world));
     void mirageMesh().then(batches=>{
       for(const {mat,geo} of batches){
         const o=new THREE.Mesh(geo,surface(mat));
         o.userData.mat=mat;o.castShadow=o.receiveShadow=true;root.add(o);
       }
       root.parent?.traverse(o=>{if(o instanceof THREE.DirectionalLight) o.shadow.needsUpdate=true;});
-      root.remove(proxy);proxy.dispose();proxy.geometry.dispose();proxy.material.dispose();
     }).catch(e=>console.warn('Mirage',e));
   }
   const face = (s: Solid, f: number[]) => {
@@ -103,7 +101,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
-    const marking = new THREE.Mesh(new THREE.PlaneGeometry(site.x1-site.x0, site.z1-site.z0),
+    const marking = new THREE.Mesh(map.shell ? drape(world, site) : new THREE.PlaneGeometry(site.x1-site.x0, site.z1-site.z0),
       new THREE.MeshLambertMaterial({map:tex, transparent:true, opacity:0.78, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2}));
     marking.position.set((site.x0+site.x1)/2, site.y+0.006, (site.z0+site.z1)/2);
     marking.rotation.x = -Math.PI/2;

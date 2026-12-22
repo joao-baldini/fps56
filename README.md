@@ -53,6 +53,7 @@ npm run dev
 | Ajustar uma arma | `src/shared/weapons.ts` |
 | Criar um mapa 1v1 | `src/shared/maps/index.ts` |
 | Mudar a Santorini | `src/shared/maps/mirage.ts` (rotas, luz e as vistas para o mar em `VISTA`), `src/client/render/mirageMesh.ts` (cores e materiais) e `cicladico.ts` (igrejas, moinho, flores, ilhas) |
+| Colisão da Santorini | `src/shared/maps/shell.ts` liga a malha desenhada (`mirage.bin`) à física; `src/shared/trimesh.ts` faz o raio e a varredura; `tools/mirage-clips.mjs` refaz os bloqueios de telhado e o radar (`mirageData.ts`) |
 | Mudar Duna, Toscana ou Reator | `src/shared/maps/duna.ts`, `toscana.ts` e `reator.ts`, montados com `town.ts`; `play` guarda as posições dos bots |
 | Criar um mapa grande | `src/shared/maps/big.ts`, desenhado em texto |
 | Mudar o treino | `src/shared/train.ts` e `src/client/trainer.ts` |

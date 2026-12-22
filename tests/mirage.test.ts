@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMap } from '../src/shared/maps/index.ts';
+import { readyMap } from './malha.ts';
 import { point } from '../src/shared/maps/mirage.ts';
 import { initNav, navFor } from '../src/shared/nav.ts';
 import { World } from '../src/shared/world.ts';
@@ -11,7 +11,7 @@ import { Squad } from '../src/shared/squad.ts';
 import { VillaPlan } from '../src/shared/villaPlan.ts';
 
 await initNav();
-const map=getMap('mirage'), play=map.play!, world=new World(map.solids), nav=navFor(map,world);
+const map=readyMap('mirage'), play=map.play!, world=new World(map.solids), nav=navFor(map,world);
 const [tr,ct]=map.bombSpawns;
 const eye=(p:Vec3)=>({...p,y:p.y+1.55});
 
@@ -33,7 +33,7 @@ test('Mirage tem bases protegidas, lançamentos acessíveis e coberturas com vis
   const [a,b]=play.courts;
   assert.ok(nav.length(nav.path(play.palace!.exit,a.plant))<22);
   assert.ok(nav.length(nav.path(b.entry,b.plant))<27);
-  assert.ok(nav.length(nav.path(ct[0],play.mid[0]))<40);
+  assert.ok(nav.length(nav.path(ct[0],play.mid[0]))<42);
   assert.ok(nav.length(nav.path(tr[0],b.through))<45);
 });
 
@@ -59,7 +59,7 @@ test('CTs passam agachados para a janela e a incendiária explode perto da carro
   const defenders=Array.from({length:5},(_,i)=>m.addPlayer('ct'+i,1,new Bot(nav,'pro',i+1)));
   const team=Squad.of(nav,m,1);
   let crossed=false, fire=false;
-  while(m.time<22 && !fire){
+  while(m.time<26 && !fire){
     m.tick();
     if(defenders.some(c=>team.orders.get(c.p.id)?.key.startsWith('guard-mid') && c.p.crouch>0.7 &&
       dist2d(c.p.pos,map.crawl![1])<1.9)) crossed=true;
@@ -78,4 +78,39 @@ test('As vistas para o mar deixam passar o olhar, mas não o jogador',()=>{
     const hit=world.sweep(up(a,0.95),up(b,0.95),0.4064,0.9144,0.4064);
     assert.ok(!hit.startSolid && hit.fraction<0.9,JSON.stringify(b));
   }
+});
+
+test('A bala para onde a parede é desenhada: nada sobra nas quinas',()=>{
+  // pelas quinas das caixas do A: o corpo da caixa barra, um palmo para fora passa
+  const mesh=world.shell!.mesh, from=point(-445,-1900,-110);
+  let n=0;
+  for(let i=0;i<360;i++){
+    const a=i*Math.PI/180, d={x:Math.cos(a),y:-0.02,z:Math.sin(a)}, hit=world.ray(from,d,60)[0], tri=mesh.hits(from,d,60).find(h=>h.front);
+    assert.equal(hit?.enter,tri?.t); if(hit)n++;
+  }
+  assert.ok(n>300);
+  for(const s of map.solids)assert.ok(!s.shot,'bloqueio invisível parando bala');
+});
+
+test('Jungle e demais pisos seguram quem cai em qualquer ponto',()=>{
+  let n=0;
+  for(const f of map.plan!.floors){
+    if(f.block)continue;
+    const a={x:(f.x0+f.x1)/2,y:f.y+.25+.9144,z:(f.z0+f.z1)/2}, g=world.sweep(a,{...a,y:a.y-9},.4064,.9144,.4064);
+    if(g.startSolid)continue;
+    n++;assert.ok(g.pos.y-.9144>f.y-.9,JSON.stringify(f));
+  }
+  assert.ok(n>1500,String(n));
+  // cada quadrado do radar tem chão embaixo
+  let bad=0;for(const f of map.plan!.floors){if(f.block)continue;const o={x:(f.x0+f.x1)/2,y:f.y+.35,z:(f.z0+f.z1)/2};if(!world.ray(o,{x:0,y:-1,z:0},.8).length)bad++;}
+  assert.ok(bad<map.plan!.floors.length*.01,String(bad));
+});
+
+test('Telhados e muretas fora do mapa não seguram ninguém; A e B ficam entre as caixas certas',()=>{
+  // beiradas alcançáveis aos pulos no original sem bloqueio: o corpo não entra em cima delas
+  assert.ok(map.solids.length>800);
+  const m=new Match({map,world,mode:'bomba'}), at=(x:number,y:number,h:number)=>m.siteAt(point(x,y,h));
+  assert.equal(at(-445,-2202,-180),'A');assert.equal(at(-2050,268,-160),'B');
+  for(const [x,y] of [[-445,-1980],[-700,-2200],[-200,-2200]])assert.equal(at(x,y,-176),'');
+  for(const [x,y] of [[-2050,0],[-2300,268],[-1800,268],[-2050,540]])assert.equal(at(x,y,-160),'');
 });

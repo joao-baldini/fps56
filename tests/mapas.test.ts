@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMap, type MapId } from '../src/shared/maps/index.ts';
+import { type MapId } from '../src/shared/maps/index.ts';
+import { readyMap } from './malha.ts';
 import { World } from '../src/shared/world.ts';
 import { initNav, navFor } from '../src/shared/nav.ts';
 import { RUN_SPEED, STAND_H } from '../src/shared/constants.ts';
@@ -8,7 +9,7 @@ import { v3, dist2d, type Vec3 } from '../src/shared/math.ts';
 
 await initNav();
 for (const id of ['duna', 'toscana', 'reator'] as MapId[]) {
-  const map = getMap(id), world = new World(map.solids, map.ladders), nav = navFor(map, world), [T, C] = map.bombSpawns;
+  const map = readyMap(id), world = new World(map.solids, map.ladders), nav = navFor(map, world), [T, C] = map.bombSpawns;
   const free = (p: Vec3, r = 0.45) => { const c = v3(p.x, p.y + 0.03 + STAND_H / 2, p.z); return !world.sweep(c, c, r, STAND_H / 2, r).startSolid; };
   const seconds = (a: Vec3, b: Vec3) => nav.length(nav.path(a, b)) / RUN_SPEED;
 

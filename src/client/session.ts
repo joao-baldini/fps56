@@ -3,6 +3,7 @@ import { clamp, len, sub, v3, type Vec3 } from '../shared/math.ts';
 import { stepPlayer, type Cmd, type PlayerState } from '../shared/player.ts';
 import { MAX_TEAM, Match, smoked, type Client } from '../shared/match.ts';
 import { MODES, type ModeDef, type ModeId } from '../shared/modes.ts';
+import { mapReady } from './shell.ts';
 import { World } from '../shared/world.ts';
 import { botName, type Difficulty } from '../shared/skills.ts';
 import type { GameMap } from '../shared/maps/builder.ts';
@@ -25,7 +26,7 @@ export abstract class Session {
   me!: PlayerState; prevMe!: PlayerState; off: Vec3 = v3();
   closed = '';
   protected queue: GameEvent[] = [];
-  constructor(map: GameMap, mode: ModeId) { this.map = map; this.mode = MODES[mode]; this.world = new World(map.solids, map.ladders); }
+  constructor(map: GameMap, mode: ModeId) { this.map = map; this.mode = MODES[mode]; if (!mapReady(map)) throw new Error(`malha de ${map.id} ainda não chegou`); this.world = new World(map.solids, map.ladders); }
   /** Tick que você está vendo dos outros, para a compensação de latência. */
   abstract get rt(): number;
   abstract step(c: Cmd): void;

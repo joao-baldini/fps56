@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, type Client } from '../src/shared/match.ts';
-import { getMap } from '../src/shared/maps/index.ts';
+import { readyMap } from './malha.ts';
 import { Btn } from '../src/shared/constants.ts';
 import { activeId } from '../src/shared/player.ts';
 
 test('C4 na tecla 5, descarte, recuperação, plantio e toque de desarme',()=>{
-  const m = new Match({mode:'bomba', map:getMap('cais')});
+  const m = new Match({mode:'bomba', map:readyMap('cais')});
   const a=m.addPlayer('Ana',0), ct=m.addPlayer('Bia',1), mate=m.addPlayer('Caio',0);
   const step=(c:Client,sel='',b=0)=>{
     m.pushCmds(c.p.id,[{seq:m.tickN+1,b,sel,yaw:0,pitch:0,rt:m.tickN}]);

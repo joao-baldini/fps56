@@ -2,6 +2,9 @@
 import { U, WALK_MUL, CROUCH_MUL, Btn } from './constants.ts';
 import { DEG, type Vec3 } from './math.ts';
 import type { World } from './world.ts';
+import type { BoxClip, TriMesh } from './trimesh.ts';
+import { DIST_EPSILON } from './cs-movement/physics/Collision/Collision.config.ts';
+import type { MeshClip } from './cs-movement/physics/World/World.ts';
 import {
   World as CsWorld, PlayerController, DEFAULT_SETTINGS, brushFromAABB, vec3, DUCK_SPEED_IDEAL, HULL_HALF_WIDTH, HULL_STAND_HEIGHT, HULL_DUCK_HEIGHT,
   type Brush, type LadderVolume,
@@ -51,10 +54,25 @@ function engine(world: World): { cs: CsWorld; pc: PlayerController } {
       for (let i = 0; i < b.n * 4; i += 4) planes.push({ normal: vec3(b.planes[i], b.planes[i + 1], b.planes[i + 2]), dist: b.planes[i + 3] / U });
       cs.solids.push({ planes, min: vec3(b.minX / U, b.minY / U, b.minZ / U), max: vec3(b.maxX / U, b.maxY / U, b.maxZ / U) });
     }
+    if (world.shell) cs.mesh = meshClip(world.shell.mesh);
     for (const l of world.ladders) cs.ladders.push({ ...brushFromAABB(u(l.min), u(l.max)), facing: vec3(l.facing.x, 0, l.facing.z) } satisfies LadderVolume);
     engines.set(world, (e = { cs, pc: new PlayerController(cs, structuredClone(DEFAULT_SETTINGS), vec3()) }));
   }
   return e;
+}
+
+/** A malha fica em metros; o motor pergunta em unidades Source. */
+function meshClip(m: TriMesh): MeshClip {
+  const c: BoxClip = { fraction: 1, startSolid: false, allSolid: false, tri: -1, nx: 0, ny: 0, nz: 0 }, h = U / 2;
+  return {
+    clip(a, b, lo, hi, out) {
+      c.fraction = out.fraction; c.startSolid = c.allSolid = false; c.tri = -1;
+      m.sweep((a.x * 2 + lo.x + hi.x) * h, (a.y * 2 + lo.y + hi.y) * h, (a.z * 2 + lo.z + hi.z) * h, (b.x - a.x) * U, (b.y - a.y) * U, (b.z - a.z) * U, (hi.x - lo.x) * h, (hi.y - lo.y) * h, (hi.z - lo.z) * h, DIST_EPSILON * U, c);
+      if (c.startSolid) { out.startSolid = true; if (c.allSolid) out.allSolid = true; }
+      if (c.fraction < out.fraction) { out.fraction = c.fraction; out.normal = vec3(c.nx, c.ny, c.nz); out.endPos.x = a.x + (b.x - a.x) * c.fraction; out.endPos.y = a.y + (b.y - a.y) * c.fraction; out.endPos.z = a.z + (b.z - a.z) * c.fraction; }
+    },
+    touches: (o, lo, hi) => m.touches((o.x * 2 + lo.x + hi.x) * h, (o.y * 2 + lo.y + hi.y) * h, (o.z * 2 + lo.z + hi.z) * h, (hi.x - lo.x) * h, (hi.y - lo.y) * h, (hi.z - lo.z) * h),
+  };
 }
 
 function bodyBrush(b: Body): Brush {

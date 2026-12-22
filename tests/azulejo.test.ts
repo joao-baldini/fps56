@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMap } from '../src/shared/maps/index.ts';
+import { readyMap } from './malha.ts';
 import { initNav, navFor } from '../src/shared/nav.ts';
 import { WEAPONS } from '../src/shared/weapons.ts';
 import type { Shot } from '../src/shared/player.ts';
@@ -13,7 +13,7 @@ import { VillaPlan } from '../src/shared/villaPlan.ts';
 import type { Order } from '../src/shared/squad.ts';
 
 await initNav();
-const map = getMap('azulejo');
+const map = readyMap('azulejo');
 function duel() {
   const m = new Match({ map, mode: 'bomba', economy: false, seed: 1 });
   const brain = new Bot(navFor(map, m.world), 'pro', 1);

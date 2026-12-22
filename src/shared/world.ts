@@ -1,5 +1,6 @@
-import { type Vec3, v3, dot, cross, sub, normalize, mad } from './math.ts';
+import { type Vec3, v3, dot, cross, sub, normalize, mad, scale } from './math.ts';
 import { MATS, type MatId } from './materials.ts';
+import { CLIP, SHOT, type BoxClip, type TriMesh } from './trimesh.ts';
 
 export interface Solid {
   verts: Vec3[];
@@ -40,6 +41,12 @@ export interface Trace {
 
 export interface RayHit { enter: number; exit: number; normal: Vec3; exitNormal: Vec3; brush: Brush }
 
+/** Mapas importados: a física usa os triângulos desenhados, além dos sólidos do construtor. */
+export interface Shell { mesh: TriMesh; mat: (tag: number) => MatId }
+const shells = new WeakMap<Solid[], Shell>();
+export const attach = (solids: Solid[], shell: Shell): void => { shells.set(solids, shell); };
+export const hasShell = (solids: Solid[]): boolean => shells.has(solids);
+
 const EPS = 0.001;
 const CELL = 3;
 
@@ -72,13 +79,15 @@ function makeBrush(s: Solid): Brush {
 export class World {
   brushes: Brush[] = [];
   ladders: Ladder[];
+  readonly shell?: Shell;
+  private skins = new Map<MatId, Brush>();
   private grid = new Map<number, number[]>();
   private stamp: Uint32Array;
   private stampId = 0;
   private found: Brush[] = [];
 
   constructor(solids: Solid[], ladders: Ladder[] = []) {
-    this.ladders = ladders;
+    this.ladders = ladders; this.shell = shells.get(solids);
     for (const s of solids) if (s.clip || s.shot) this.brushes.push(makeBrush(s));
     this.stamp = new Uint32Array(this.brushes.length);
     this.brushes.forEach((b, i) => {
@@ -91,6 +100,12 @@ export class World {
         }
       }
     });
+  }
+
+  /** Brush de fachada para o impacto numa face da malha: só o material conta. */
+  private skin(tag: number): Brush {
+    const m = this.shell!.mat(tag); let b = this.skins.get(m);
+    if (!b) this.skins.set(m, (b = { planes: new Float64Array(0), n: 0, minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0, mat: m, clip: true, shot: true })); return b;
   }
 
   private gather(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, player: boolean): Brush[] {
@@ -152,6 +167,11 @@ export class World {
         nx = p[ei]; ny = p[ei + 1]; nz = p[ei + 2];
       }
     }
+    if (this.shell) {
+      const m = this.shell.mesh, c: BoxClip = { fraction: frac, startSolid: false, allSolid: false, tri: -1, nx, ny, nz }; m.sweep(a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z, hx, hy, hz, EPS, c, player ? CLIP : SHOT);
+      if (c.startSolid) { startSolid = true; if (c.allSolid) { c.fraction = 0; c.nx = c.nz = 0; c.ny = 1; } }
+      if (c.fraction < frac) { frac = c.fraction; nx = c.nx; ny = c.ny; nz = c.nz; hit = this.skin(m.tag[c.tri]); }
+    }
     return {
       fraction: frac, startSolid, brush: hit, normal: { x: nx, y: ny, z: nz },
       pos: { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac, z: a.z + (b.z - a.z) * frac },
@@ -161,6 +181,7 @@ export class World {
   /** Há linha livre entre dois pontos? */
   clear(a: Vec3, b: Vec3): boolean {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    if (this.shell?.mesh.blocked(a, dx, dy, dz)) return false;
     if (this.brushes.length>3000) {
       // Limita a busca às células atravessadas em mapas importados.
       const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/CELL));
@@ -214,8 +235,18 @@ export class World {
         normal: { x: p[e], y: p[e + 1], z: p[e + 2] }, exitNormal: { x: p[l], y: p[l + 1], z: p[l + 2] },
       });
     }
+    if (this.shell) this.pierce(a, dir, maxDist, out);
     out.sort((q, w) => q.enter - w.enter);
     return out;
+  }
+
+  /** Junta entrada e saída de cada peça da malha. Parede sem a face de trás conta como maciça. */
+  private pierce(a: Vec3, dir: Vec3, max: number, out: RayHit[]): void {
+    const shot = this.shell!.mesh, open = new Map<number, RayHit>();
+    for (const h of shot.hits(a, dir, max)) {
+      const tag = shot.tag[h.tri], was = open.get(tag);
+      if (h.front) { if (!was) { const n = shot.normal(h.tri), q: RayHit = { enter: h.t, exit: Infinity, normal: n, exitNormal: { x: -n.x, y: -n.y, z: -n.z }, brush: this.skin(tag) }; open.set(tag, q); out.push(q); } } else if (was) { was.exit = Math.max(h.t, was.enter + 0.03); was.exitNormal = scale(shot.normal(h.tri), 1); open.delete(tag); }
+    }
   }
 
   /** Oclusão rápida para o cálculo de luz ambiente (raio curto). */

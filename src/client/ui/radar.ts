@@ -26,7 +26,7 @@ type G = CanvasRenderingContext2D; type To = (x: number, z: number) => [number, 
 function layered(g: G, map: GameMap, to: To, k: number): void {
   const F = [...map.plan!.floors].sort((a, b) => a.y - b.y), lo = F[0].y, hi = Math.max(F[F.length - 1].y, lo + 1), rect = (f: typeof F[number], e = 0) => { const [a, b] = to(f.x0, f.z0), [c, d] = to(f.x1, f.z1); g.fillRect(a - e, b - e, c - a + e * 2, d - b + e * 2); };
   g.fillStyle = '#2b3237'; g.fillRect(0, 0, g.canvas.width, g.canvas.height); g.fillStyle = '#eef1f0'; for (const f of F) rect(f, Math.max(1, k * 0.32));
-  for (const f of F) { const t = (f.y - lo) / (hi - lo), v = Math.round(104 + t * 74); g.fillStyle = f.roof ? `rgb(${v - 22},${v - 16},${v - 10})` : `rgb(${v},${v + 3},${v + 2})`; rect(f, 0.4); }
+  for (const f of F) { const t = (f.y - lo) / (hi - lo), v = Math.round(104 + t * 74); g.fillStyle = f.block ? (f.block > 1 ? '#3a4248' : '#5d666b') : f.roof ? `rgb(${v - 22},${v - 16},${v - 10})` : `rgb(${v},${v + 3},${v + 2})`; rect(f, 0.4); }
 }
 /** Caixas, muros e colunas em cima do piso de cada lugar. */
 function objects(g: G, map: GameMap, to: To): void {
