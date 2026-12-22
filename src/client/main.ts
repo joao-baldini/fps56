@@ -14,6 +14,7 @@ import { NET_VERSION, cleanName, pack, readCode, unpack, CODE_LEN, type ToGuest,
 import type { GameMap } from '../shared/maps/builder.ts';
 import { loadMap } from './shell.ts';
 import { mirageMesh } from './render/mirageMesh.ts';
+import { packMesh } from './render/packMesh.ts';
 import { GuestSession, LocalSession, loadBots, type MatchSetup, type Session } from './session.ts';
 import { MAX_TEAM, lossPay } from '../shared/match.ts';
 import { joinRoom, openRoom, type NetError, type Wire } from './net.ts';
@@ -51,7 +52,7 @@ const icons = makeIcons(); setPics(icons); void knivesReady.then(() => { Object.
 let show: { scene: THREE.Scene; map: string; sun: THREE.DirectionalLight } | null = null;
 const showCam = new THREE.PerspectiveCamera(36, 1, 0.1, 200), hero = new Character(0), rival = new Character(1);
 /** Física e desenho do mapa prontos: os importados baixam a malha antes. */
-const prepare = async (map: GameMap): Promise<void> => { if (map.shell) { await loadMap(map); await mirageMesh(); } };
+const prepare = async (map: GameMap): Promise<void> => { if (map.shell) { await loadMap(map); await (map.id === 'mirage' ? mirageMesh() : packMesh(map.id)); } };
 async function showcase(): Promise<void> {
   if (show?.map === settings.map) return;
   const map = getMap(settings.map); try { await prepare(map); } catch (e) { console.warn('Mirage', e); return; } if (settings.map !== map.id || show?.map === map.id) return;

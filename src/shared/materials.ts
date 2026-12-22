@@ -32,6 +32,7 @@ export const MATS = {
   water: { step: 'sand', pen: 0.5, dust: 0xbfe3ea },
   cobble: { step: 'stone', pen: 0.05, dust: 0xb8aa94 },
   stucco: { step: 'stone', pen: 0.13, dust: 0xe0cfae },
+  neve: { step: 'sand', pen: 0.05, dust: 0xf2f6f8 },
   dirt: { step: 'sand', pen: 0.05, dust: 0x9a8a6c },
   // vila grega: parede caiada, piso de pedra com junta branca e madeira pintada
   cal: { step: 'stone', pen: 0.12, dust: 0xf4f2ea },

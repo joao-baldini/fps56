@@ -8,7 +8,7 @@ import { RUN_SPEED, STAND_H } from '../src/shared/constants.ts';
 import { v3, dist2d, type Vec3 } from '../src/shared/math.ts';
 
 await initNav();
-for (const id of ['duna', 'toscana', 'reator'] as MapId[]) {
+for (const id of ['duna', 'toscana', 'reator', 'prison'] as MapId[]) {
   const map = readyMap(id), world = new World(map.solids, map.ladders), nav = navFor(map, world), [T, C] = map.bombSpawns;
   const free = (p: Vec3, r = 0.45) => { const c = v3(p.x, p.y + 0.03 + STAND_H / 2, p.z); return !world.sweep(c, c, r, STAND_H / 2, r).startSolid; };
   const seconds = (a: Vec3, b: Vec3) => nav.length(nav.path(a, b)) / RUN_SPEED;
@@ -19,8 +19,9 @@ for (const id of ['duna', 'toscana', 'reator'] as MapId[]) {
   });
 
   test(`${id}: a defesa chega antes nos dois pontos e a rodada tem ritmo de mapa clássico`, () => {
+    // Prison é mais compacto que os clássicos: a rodada começa um pouco antes
     const at = map.sites.map((s) => v3((s.x0 + s.x1) / 2, s.y, (s.z0 + s.z1) / 2));
-    for (const p of at) { const t = seconds(T[0], p), c = seconds(C[0], p); assert.ok(t > 10 && t < 20, `ataque ${t}`); assert.ok(c > 3 && c < t - 2, `defesa ${c}, ataque ${t}`); }
+    for (const p of at) { const t = seconds(T[0], p), c = seconds(C[0], p); assert.ok(t > (id === 'prison' ? 8.5 : 10) && t < 20, `ataque ${t}`); assert.ok(c > 3 && c < t - 2, `defesa ${c}, ataque ${t}`); }
     const r = seconds(at[0], at[1]); assert.ok(r > 8 && r < 17, `rotação ${r}`);
   });
 

@@ -1,5 +1,6 @@
 import { windowTribute } from './windowTribute.ts';
 import { mirageMesh } from './mirageMesh.ts';
+import { packMesh } from './packMesh.ts';
 import { cyclades } from './cicladico.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -14,8 +15,8 @@ import { MATS } from '../../shared/materials.ts';
 
 const mats = new Map<string, THREE.Material>();
 /** Sombreador simples (Lambert) ou completo, com relevo tirado da própria textura. */
-function surface(m: MatId): THREE.Material {
-  const k = m + settings.shader; let o = mats.get(k); if (o) return o; const map = texture(m), metal = MATS[m].step === 'metal';
+function surface(m: MatId, own?: THREE.Texture): THREE.Material {
+  const k = m + settings.shader + (own?.uuid ?? ''); let o = mats.get(k); if (o) return o; if (m === 'glow' && !own) { mats.set(k, (o = new THREE.MeshBasicMaterial({ vertexColors: true }))); return o; } const map = own ?? texture(m), metal = MATS[m].step === 'metal';
   o = settings.shader === 'alto' ? new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: m === 'metal' || m === 'panel' ? 0.4 : 1.6, vertexColors: true, roughness: metal ? 0.55 : m === 'marble' || m === 'tiles' ? 0.5 : 0.92, metalness: metal ? 0.12 : 0 }) : new THREE.MeshLambertMaterial({ map, vertexColors: true });
   // relevo em quina muito rasante dá brilho infinito, que o bloom espalha pela tela inteira
   if (settings.shader === 'alto') o.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = clamp(gl_FragColor.rgb, 0., 2.6);'); };
@@ -23,7 +24,7 @@ function surface(m: MatId): THREE.Material {
 }
 /** Aplica sombreador e sombras dos ajustes atuais a uma cena já montada. */
 export function applyVideo(scene: THREE.Scene, sun: THREE.DirectionalLight): void {
-  scene.traverse((o) => { if (o.userData.mat) (o as THREE.Mesh).material = surface(o.userData.mat); }); const q = settings.shadow; sun.castShadow = q > 0;
+  scene.traverse((o) => { if (o.userData.mat) (o as THREE.Mesh).material = surface(o.userData.mat, o.userData.map); }); const q = settings.shadow; sun.castShadow = q > 0;
   if (q && sun.shadow.mapSize.x !== q) { sun.shadow.mapSize.set(q, q); sun.shadow.map?.dispose(); sun.shadow.map = null; } sun.shadow.autoUpdate = settings.playerShadow; sun.shadow.needsUpdate = true;
 }
 
@@ -58,6 +59,10 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
       root.parent?.traverse(o=>{if(o instanceof THREE.DirectionalLight) o.shadow.needsUpdate=true;});
     }).catch(e=>console.warn('Mirage',e));
   }
+  else if (map.shell) void packMesh(map.id).then(({ step, batches }) => {
+    for (const { mat, geo, map: own, pass } of batches) { const o = new THREE.Mesh(geo, surface(mat, own)); o.userData.mat = mat; o.userData.map = own; o.scale.setScalar(step); o.matrixAutoUpdate = false; o.updateMatrix(); o.castShadow = !pass; o.receiveShadow = true; root.add(o); }
+    root.parent?.traverse((o) => { if (o instanceof THREE.DirectionalLight) o.shadow.needsUpdate = true; });
+  }).catch((e) => console.warn(map.id, e));
   const face = (s: Solid, f: number[]) => {
     const v = f.map((i) => s.verts[i]), n = normalize(cross(sub(v[1], v[0]), sub(v[2], v[0])));
     if (n.y < -0.9 && Math.max(...v.map((q) => q.y)) < 0.05) return;

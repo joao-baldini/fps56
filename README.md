@@ -16,7 +16,7 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Practice:** qualquer mapa só para você, com noclip (N), dinheiro, munição e granadas infinitos. Bots entram pelo Tab.
 - **Loja por lado:** TR e CT compram armas diferentes, como no CS. Fora da Bomba, com tudo grátis, dá para escolher dos dois lados.
 - **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada, Practice e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
-- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba e Mata-mata:** Duna, Toscana e Reator, com a estrutura de rotas de Dust2, Inferno e Cache, além de Medina, Usina e Orla. **Só de Bomba:** Santorini (as rotas da Mirage numa vila branca das Cíclades, com mar em volta), Azulejo, Cais e Ladeira.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba e Mata-mata:** Duna, Toscana e Reator, com a estrutura de rotas de Dust2, Inferno e Cache, além de Medina, Usina e Orla. **Só de Bomba:** Prison (prisão abandonada na neve), Santorini (as rotas da Mirage numa vila branca das Cíclades, com mar em volta), Azulejo, Cais e Ladeira.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Morto na rodada:** você assiste em primeira pessoa, pelos olhos do companheiro, com a arma, a vida e a munição dele. Clique passa para o próximo, espaço alterna com a câmera de fora.
@@ -54,6 +54,7 @@ npm run dev
 | Ajustar uma arma | `src/shared/weapons.ts` |
 | Criar um mapa 1v1 | `src/shared/maps/index.ts` |
 | Mudar a Santorini | `src/shared/maps/mirage.ts` (rotas, luz e as vistas para o mar em `VISTA`), `src/client/render/mirageMesh.ts` (cores e materiais) e `cicladico.ts` (igrejas, moinho, flores, ilhas) |
+| Mapas vindos de `.glb` | `tools/glb-mapa.mjs` converte o arquivo para `src/client/render/mapas/<id>.bin` (malha, texturas e luz gravada), `src/shared/maps/pacote.ts` liga a malha à física, `src/shared/maps/<id>.ts` traz divisa, teto, nascimentos, pontos e jogadas dos bots; depois rode `tools/mapa-piso.mjs <id>`, que percorre o mapa, avisa de vazamentos e grava o radar |
 | Objetos da Santorini | `src/shared/maps/vila.ts` (barco, capela, barris, ânforas, caixotes: sólidos no lugar da van, da guarita e dos paletes do arquivo), `src/client/render/vilaDeco.ts` (acabamento e mercadorias). Ao mudar um volume, rode `tools/mirage-vila.mjs` e `tools/mirage-clips.mjs` |
 | Colisão da Santorini | `src/shared/maps/shell.ts` liga a malha desenhada (`mirage.bin`) à física; `src/shared/trimesh.ts` faz o raio e a varredura; `tools/mirage-clips.mjs` refaz os bloqueios de telhado e o radar (`mirageData.ts`) |
 | Mudar Duna, Toscana ou Reator | `src/shared/maps/duna.ts`, `toscana.ts` e `reator.ts`, montados com `town.ts`; `play` guarda as posições dos bots |
@@ -89,6 +90,7 @@ Cada convidado se liga direto ao navegador de quem criou a sala, por WebRTC. O a
 
 - Movimento: [8liam/cs-movement](https://github.com/8liam/cs-movement), Apache-2.0, em `src/shared/cs-movement`.
 - Padrões de recuo: [RoyZ-iwnl/spray.training](https://github.com/RoyZ-iwnl/spray.training), MIT, em `src/shared/spray`.
+- Mapa Prison: [Prison](https://sketchfab.com/3d-models/prison-94142be210854ac1b0f07e0e50945e99), de [frostychaos144](https://sketchfab.com/frostychaos144), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: escala, luz gravada, texturas em WebP, sem adesivos, com divisa, bombsites e nascimentos próprios.
 - Facas: [Low Poly Knife Collection](https://sketchfab.com/3d-models/low-poly-knife-collection-000c0c7c9ee740a28469e3c393ae133d), de [BUttERflY_Bee](https://sketchfab.com/BUttERflY_Bee), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: peças separadas, escala e texturas reduzidas. A faca padrão e as animações são do projeto.
 - AK-47: [AK47 Low Poly](https://sketchfab.com/3d-models/ak47-low-poly-6494d175cdce4eb28d14ffe904cb2a5f), de [pachu11](https://sketchfab.com/pachu11), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: mais fina, cores e sombras próprias.
 - M4A1-S: [Colt M4A1 (Low-Poly)](https://sketchfab.com/3d-models/colt-m4a1-low-poly-82302ecfa6c148329ffe1f488ae23f1f), de [GoldbergR](https://sketchfab.com/GoldbergR), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: sem as argolas da bandoleira, cano mais curto, silenciador do projeto, cores próprias e versão leve para longe.

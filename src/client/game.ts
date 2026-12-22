@@ -168,7 +168,7 @@ export class Game {
     const e = 1 - Math.exp(-dt * 26); const E = this.inside ? this.eyes?.p : undefined; this.px += ((E ? E.px : lerp(q.px, p.px, a)) * VIEW_TRACK - this.px) * e; this.py += ((E ? E.py : lerp(q.py, p.py, a)) * VIEW_TRACK - this.py) * e; this.shake *= Math.exp(-dt * 4);
     this.focus = p.pos; if (p.alive || !S.mode.rounds || m.phase === 'over') { this.watch = -1; this.deadT = this.lostT = 0; } else if ((this.deadT += dt) > 2.5) { if (s.players.some((o) => o.id === this.watch && o.alive)) this.lostT = 0; else if (this.watch < 0 || (this.lostT += dt) > 1.5) this.follow(1); }
     this.spectate(dt); const v = this.view; if (this.eyes) this.focus = v.pos;
-    const floorY = S.map.id === 'mirage'
+    const floorY = S.map.shell
       ? this.stairs.height(P.y, p.alive && q.alive && p.onGround && q.onGround && !teleported, dt)
       : P.y;
     const mate = this.watch >= 0 ? this.pup.get(this.watch)?.c.root.position : undefined;

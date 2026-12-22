@@ -69,6 +69,7 @@ const DEFS: Record<MatId, [string, number, (g: G, r: () => number) => void]> = {
     for (const [x, y, w] of [[96, 420, 3], [360, 150, 2]]) for (let j = 0; j < 4; j++) for (let i = 0; i < w + (j % 2); i++) { g.fillStyle = ['#c08a68', '#b57d5c', '#c99775'][(i + j) % 3]; g.globalAlpha = 0.75; g.fillRect(x + i * 38 - (j % 2) * 19, y + j * 17, 34, 13); }
     g.globalAlpha = 1; cracks(g, r, 6, '#a58e6a');
   }],
+  neve: ['#f4f7fa', 5, (g, r) => { blot(g, r, 50, '#d5e1ea', 0.14); blot(g, r, 30, '#ffffff', 0.4); specks(g, r, 900, ['#ffffff', '#dfe8ef'], 2); }],
   dirt: ['#a8987a', 6, (g, r) => { blot(g, r, 60, '#8d7d60', 0.12); blot(g, r, 34, '#8ea05c', 0.12); specks(g, r, 2600, ['#7d6d52', '#c4b596', '#8a9a58'], 3); }],
   // cal passada a brocha: quase branca, com camadas largas e leves
   cal: ['#f8f6f0', 5, (g, r) => {

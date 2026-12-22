@@ -3,6 +3,7 @@ import type { MatId } from '../materials.ts';
 import { medina, orla, usina } from './big.ts';
 import { azulejo } from './azulejo.ts';
 import { cais } from './cais.ts';
+import { prison } from './prison.ts';
 import { mirage } from './mirage.ts';
 import { duna } from './duna.ts';
 import { reator } from './reator.ts';
@@ -139,11 +140,11 @@ function treino(): GameMap {
   };
 }
 
-const makers = { mirage: () => mirage(DAY), duna: () => duna(DAY), toscana: () => toscana(DAY), reator: () => reator(DAY), azulejo: () => azulejo(DAY), cais: () => cais(DAY), poeira, porto, jardim, ringue, medina: () => medina(DAY), usina: () => usina(DAY), orla: () => orla(DAY), ladeira: () => ladeira(DAY), treino };
+const makers = { mirage: () => mirage(DAY), prison: () => prison(DAY), duna: () => duna(DAY), toscana: () => toscana(DAY), reator: () => reator(DAY), azulejo: () => azulejo(DAY), cais: () => cais(DAY), poeira, porto, jardim, ringue, medina: () => medina(DAY), usina: () => usina(DAY), orla: () => orla(DAY), ladeira: () => ladeira(DAY), treino };
 export type MapId = keyof typeof makers;
 export type MapKind = GameMap['kind'] | 'todos';
 /** Mapas de cada tipo; o modo diz qual tipo usa. */
-export const MAPS: Record<MapKind, MapId[]> = { duelo: ['poeira', 'porto', 'jardim', 'ringue'], grande: ['duna', 'toscana', 'reator', 'medina', 'usina', 'orla'], bomba: ['mirage', 'duna', 'toscana', 'reator', 'azulejo', 'cais', 'ladeira', 'medina', 'usina', 'orla'], treino: ['treino'], todos: ['mirage', 'duna', 'toscana', 'reator', 'azulejo', 'cais', 'ladeira', 'medina', 'usina', 'orla', 'poeira', 'porto', 'jardim', 'ringue'] };
+export const MAPS: Record<MapKind, MapId[]> = { duelo: ['poeira', 'porto', 'jardim', 'ringue'], grande: ['duna', 'toscana', 'reator', 'medina', 'usina', 'orla'], bomba: ['mirage', 'prison', 'duna', 'toscana', 'reator', 'azulejo', 'cais', 'ladeira', 'medina', 'usina', 'orla'], treino: ['treino'], todos: ['mirage', 'prison', 'duna', 'toscana', 'reator', 'azulejo', 'cais', 'ladeira', 'medina', 'usina', 'orla', 'poeira', 'porto', 'jardim', 'ringue'] };
 export const MAP_IDS: MapId[] = [...new Set(Object.values(MAPS).flat())];
 const cache = new Map<string, GameMap>();
 export function getMap(id: string): GameMap {

@@ -10,7 +10,7 @@ let pending: Promise<Batch[]> | undefined;
 
 /** Monta as cores e materiais da malha que a física também usa. */
 export function mirageMesh(): Promise<Batch[]> {
-  return pending ??= meshData().then(decode).catch(e=>{pending=undefined;throw e;});
+  return pending ??= meshData('mirage').then(decode).catch(e=>{pending=undefined;throw e;});
 }
 
 /** Peça solta da malha: triângulos do mesmo material que se tocam. Medidas em unidades do arquivo. */
