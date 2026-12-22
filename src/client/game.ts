@@ -132,7 +132,7 @@ export class Game {
       case 'alt': { const w = e.p === me ? activeWeapon(this.me) : null; sound.click(w?.alt === 'silencer' ? 'screw' : 'dry', pos(e.p)); if (w?.alt === 'silencer') sound.click('mag', undefined, 1.5); break; }
       case 'dry': if (e.p === me) sound.click('dry'); break;
       case 'throw': sound.click('pin', pos(e.p)); break;
-      case 'knife': if (e.hit === 2) this.fx.impact(e.pos, v3(0, 1, 0), 'metal'); sound.click(e.hit === 1 ? 'stab' : e.hit ? 'mag' : 'swing', e.p === me ? undefined : e.pos); break;
+      case 'knife': this.pup.get(e.p)?.c.stab(e.heavy); if (e.hit === 2) this.fx.impact(e.pos, v3(0, 1, 0), 'metal'); sound.click(e.hit === 1 ? 'stab' : e.hit ? 'mag' : 'swing', e.p === me ? undefined : e.pos); break;
       case 'spawn': if (e.p === me) { this.yaw = e.yaw; this.pitch = 0; this.killer = -1; this.s.prevMe = this.me; } break;
       case 'phase': if (e.phase === 'freeze') this.fx.clear(); if (e.phase === 'live') sound.tone('go'); break;
       case 'planted': sound.tone('plant'); break;

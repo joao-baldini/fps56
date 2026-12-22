@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Kit } from './kit.ts';
 import { weaponModel, type WeaponModel } from './weapons.ts';
-import { knifeModel } from './knives.ts';
+import { KnifeHands } from './knives.ts';
 import { joints } from '../../shared/combat.ts';
 import { WEAPONS } from '../../shared/weapons.ts';
 import { clamp, lerp } from '../../shared/math.ts';
@@ -31,9 +31,11 @@ export class Character {
   private hold = new THREE.Group();
   private walk = 0;
   private relT = 0;
+  private kh: KnifeHands | null = null;
+  private skin: Skin;
 
   constructor(team: number) {
-    const s = SKINS[team];
+    const s = this.skin = SKINS[team];
     const part = (n: string, k: Kit) => { this.p[n] = k.build(); this.body.add(this.p[n]); };
     const head = new Kit().ball(0.108, [0, 0, 0], s.skin, [0.9, 1.12, 1]).rod([0, -0.17, 0.01], [0, -0.05, 0], 0.062, 0.058, s.skin);
     if (team === 0) {
@@ -53,7 +55,8 @@ export class Character {
     part('pelvis', new Kit().ball(0.15, [0, 0, 0], s.pants, [1.12, 0.86, 0.84], 'matte', 16).box(0.33, 0.055, 0.25, [0, 0.075, 0], s.strap).box(0.07, 0.15, 0.1, [0.17, -0.05, 0.01], s.strap).box(0.08, 0.1, 0.09, [-0.165, 0, 0.02], s.strap));
     for (const n of ['L', 'R']) {
       part('ua' + n, new Kit().rod([0, 0, 0], [0, -0.27, 0], 0.068, 0.054, s.cloth).ball(0.068, [0, 0, 0], s.cloth).ball(0.056, [0, -0.27, 0], s.cloth).box(0.055, 0.09, 0.115, [n === 'L' ? -0.045 : 0.045, -0.08, 0], s.accent));
-      part('fa' + n, new Kit().rod([0, 0, 0], [0, -0.21, 0], 0.054, 0.042, s.cloth).rod([0, -0.18, 0], [0, -0.23, 0], 0.047, 0.044, s.strap).ball(0.046, [0, -0.265, 0], s.strap, [0.85, 1.15, 1]).ball(0.058, [0, 0, 0.012], s.strap, [0.9, 1, 0.8]));
+      part('fa' + n, new Kit().rod([0, 0, 0], [0, -0.21, 0], 0.054, 0.042, s.cloth).rod([0, -0.18, 0], [0, -0.23, 0], 0.047, 0.044, s.strap).ball(0.058, [0, 0, 0.012], s.strap, [0.9, 1, 0.8]));
+      part('ha' + n, new Kit().ball(0.046, [0, -0.265, 0], s.strap, [0.85, 1.15, 1]));
       part('th' + n, new Kit().rod([0, 0, 0], [0, -0.44, 0], 0.096, 0.07, s.pants).ball(0.096, [0, 0, 0], s.pants).ball(0.07, [0, -0.44, 0], s.pants).box(0.045, 0.14, 0.12, [n === 'L' ? -0.08 : 0.08, -0.2, 0], s.pants));
       part('sh' + n, new Kit().rod([0, 0, 0], [0, -0.3, 0], 0.07, 0.056, s.pants).box(0.105, 0.13, 0.05, [0, 0, -0.062], s.strap).rod([0, -0.24, 0], [0, -0.42, 0], 0.064, 0.06, s.boot));
       part('ft' + n, new Kit().box(0.1, 0.07, 0.25, [0, 0.035, -0.05], s.boot).box(0.106, 0.025, 0.262, [0, 0.0125, -0.05], 0x17181a).ball(0.052, [0, 0.055, -0.13], s.boot, [0.95, 0.75, 1]));
@@ -61,6 +64,8 @@ export class Character {
     this.body.add(this.hold); this.root.add(this.body);
   }
 
+  /** Golpe de faca. */
+  stab(heavy: boolean): void { this.kh?.attack(heavy); }
   private limb(g: THREE.Group, a: THREE.Vector3, b: THREE.Vector3): void {
     g.position.copy(a); g.quaternion.setFromUnitVectors(DOWN, b.clone().sub(a).normalize());
   }
@@ -71,10 +76,11 @@ export class Character {
   }
 
   update(v: CharView, dt: number): void {
-    const kn = v.weapon === 'knife' && v.knife && v.knife !== 'padrao' ? knifeModel(v.knife) : null, key = kn?.ok ? `knife:${v.knife}` : v.weapon;
-    if (key !== this.gunId) {
-      this.gunId = key; this.hold.clear(); this.gun = weaponModel(v.weapon); if (kn?.ok) { kn.root.position.set(0, -0.02, 0.01); this.hold.add(kn.root); } else this.hold.add(this.gun.root); if (v.weapon === 'dualies') { const t = weaponModel(v.weapon).root; t.position.set(-0.17, 0, 0); this.hold.add(t); }
+    const knife = v.weapon === 'knife'; if (v.weapon !== this.gunId) {
+      this.gunId = v.weapon; this.hold.clear(); this.gun = weaponModel(v.weapon); if (!knife) this.hold.add(this.gun.root); if (v.weapon === 'dualies') { const t = weaponModel(v.weapon).root; t.position.set(-0.17, 0, 0); this.hold.add(t); }
     }
+    if (knife) { if (!this.kh) this.body.add((this.kh = new KnifeHands(this.skin.cloth, this.skin.strap)).root); this.kh.set(v.knife ?? 'padrao'); }
+    if (this.kh) this.kh.root.visible = knife; this.p.haL.visible = this.p.haR.visible = !knife;
     const gun = this.gun!; gun.sil.visible = !v.alt; const w = WEAPONS[v.weapon], j = joints(v.crouch), moving = clamp(v.speed / 5, 0, 1);
     this.walk += v.speed * dt * 2.35;
     this.relT = v.reloading ? this.relT + dt : 0;
@@ -104,12 +110,12 @@ export class Character {
     const at = sh.clone().addScaledVector(f, small ? 0.44 : 0.25).add(V(small ? 0.03 : 0.085, small ? -0.02 : -0.045, 0)); at.addScaledVector(f, -v.kick * 0.05);
     this.hold.position.copy(at); this.hold.rotation.set(pitch - rel * 0.35 + v.kick * 0.06, small ? 0 : 0.06, rel * 0.3);
     this.hold.updateMatrix();
-    const grip = V(0, -0.03, 0.015).applyMatrix4(this.hold.matrix), fore = w?.cls === 'knife' || w?.cls === 'nade' ? V(-0.2, chest.y - 0.12, chest.z - 0.24) : gun.fore.clone().add(v.weapon === 'dualies' ? V(-0.17, 0, 0.02) : V(-0.012, -0.03, 0)).applyMatrix4(this.hold.matrix);
+    const kw = knife ? this.kh!.pose(sh, pitch * 0.7, dt) : null, grip = kw ? kw[0] : V(0, -0.03, 0.015).applyMatrix4(this.hold.matrix), fore = kw ? kw[1] : w?.cls === 'nade' ? V(-0.2, chest.y - 0.12, chest.z - 0.24) : gun.fore.clone().add(v.weapon === 'dualies' ? V(-0.17, 0, 0.02) : V(-0.012, -0.03, 0)).applyMatrix4(this.hold.matrix);
     if (rel) fore.lerp(V(0.02, at.y - 0.18, at.z - 0.06), Math.abs(Math.sin(this.relT * 3.2)));
     for (const [n, k, hand] of [['R', 1, grip], ['L', -1, fore]] as [string, number, THREE.Vector3][]) {
       const s = V(0.205 * k, chest.y + 0.09, chest.z), d = hand.clone().sub(s); if (d.length() > 0.53) hand.copy(s).addScaledVector(d.normalize(), 0.53);
       const elbow = this.bend(s, hand, 0.27, 0.265, V(0.55 * k, -1, 0.2));
-      this.limb(P['ua' + n], s, elbow); this.limb(P['fa' + n], elbow, hand);
+      this.limb(P['ua' + n], s, elbow); this.limb(P['fa' + n], elbow, hand); P['ha' + n].position.copy(elbow); P['ha' + n].quaternion.copy(P['fa' + n].quaternion);
     }
 
     this.root.rotation.y = v.yaw;
