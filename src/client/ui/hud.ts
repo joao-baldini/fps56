@@ -1,6 +1,7 @@
 import type { Game } from '../game.ts';
 import { settings, type Settings } from '../settings.ts';
-import { drawPlan } from './radar.ts';
+import { paintRadar, radarPlan, type Mark } from './radar.ts';
+import { hot, hot1, keyName, keysOf } from '../binds.ts';
 import { C4_SLOT, activeGun, activeId, activeWeapon, inaccuracy } from '../../shared/player.ts';
 import { GUN_LADDER, NADES, WEAPONS } from '../../shared/weapons.ts';
 import type { GameEvent, Report } from '../../shared/protocol.ts';
@@ -26,20 +27,19 @@ export const crossOpen = (inac: number, fov: number, height: number): number => 
 export class Hud {
   private el: Record<string, HTMLElement> = {};
   private last = new Map<string, string>();
-  private g: CanvasRenderingContext2D;
-  private plan: ReturnType<typeof drawPlan>;
+  private plan: ReturnType<typeof radarPlan>; private big = document.querySelector<HTMLCanvasElement>('#bigmap')!; private root: HTMLElement;
   private hit = 0; private hurt = 0; private white = 0; private hold = 0; private fade = 0.2; private msgT = 0; private from: Vec3 | null = null; private spots = new Map<number, { pos: Vec3; t: number }>(); private fpsN = 0; private fpsT = 0;
   private game: Game;
   constructor(game: Game, root: HTMLElement) {
-    this.game = game; root.innerHTML = '';
+    this.game = game; this.root = root; root.innerHTML = '';
     const add = (n: string, h: string) => { this.el[n] = $(h); root.append(this.el[n]); };
     add('scope', '<div class="scope" hidden></div>'); add('optic', '<div class="optic" hidden><i></i></div>'); add('hurt', '<div class="hurt"></div>'); add('dir', '<div class="dir"></div>'); add('cross', `<div class="cross">${CROSS}</div>`); add('hitm', '<div class="hitm"></div>'); add('white', '<div class="white"></div>');
-    add('score', '<div class="score plate"></div>'); add('radar', '<canvas class="radar" width="380" height="380"></canvas>'); add('money', '<div class="money plate"></div>'); add('vit', '<div class="vit plate"></div>'); add('ammo', '<div class="ammo plate"></div>'); add('inv', '<div class="inv"></div>'); add('feed', '<div class="feed"></div>'); add('place', '<div class="place"></div>'); add('log', '<div class="log" role="log"></div>'); add('msg', '<div class="msg" role="status"></div>'); add('hint', '<div class="hint plate" hidden></div>'); add('who', '<div class="who"></div>'); add('fps', '<div class="fps"></div>');
+    add('score', '<div class="score plate"></div>'); add('radar', '<canvas class="radar"></canvas>'); add('money', '<div class="money plate"></div>'); add('vit', '<div class="vit plate"></div>'); add('ammo', '<div class="ammo plate"></div>'); add('inv', '<div class="inv"></div>'); add('feed', '<div class="feed"></div>'); add('place', '<div class="place"></div>'); add('log', '<div class="log" role="log"></div>'); add('msg', '<div class="msg" role="status"></div>'); add('hint', '<div class="hint plate" hidden></div>'); add('who', '<div class="who"></div>'); add('fps', '<div class="fps"></div>');
     if (game.s.mode.bomb) {
       this.el.score.className='score matchScore';
       this.el.feed.classList.add('matchFeed');
     }
-    this.g = (this.el.radar as HTMLCanvasElement).getContext('2d')!; this.plan = drawPlan(game.s.map, 380, 380);
+    this.plan = radarPlan(game.s.map);
   }
   private set(n: string, h: string): void { if (this.last.get(n) !== h) { this.last.set(n, h); this.el[n].innerHTML = h; } }
   say(t: string, sub = '', secs = 3): void { this.set('msg', `<div class="big">${esc(t)}</div><p>${esc(sub)}</p>`); this.msgT = secs; }
@@ -55,7 +55,7 @@ export class Hud {
       const d = $(`<div class="plate ${e.a === me && e.v !== me ? 'mine' : e.v===me ? 'fallen' : ''}">${on('blind')}${e.a >= 0 && e.a !== e.v ? `<span class="c${t(e.a)}">${name(e.a)}</span>` : ''}${on('air')}${pic ? `<img src="${pic}" alt="${esc(WEAPONS[e.w].name)}">` : killIcon('fall')}${on('noscope')}${on('smoke')}${on('wall')}${on('hs')}<span class="c${t(e.v)}">${name(e.v)}</span></div>`); this.el.feed.append(d); while (this.el.feed.children.length > 6) this.el.feed.firstElementChild!.remove(); setTimeout(() => d.remove(), 6000);
       if (e.a === me && e.v !== me) this.hit = 0.4;
     } else if (e.k === 'flash') { this.hold = Math.max(this.hold, e.hold); this.fade = Math.max(this.fade, e.fade); this.white = Math.max(this.white, e.power); }
-    else if (e.k === 'phase') { if (e.phase === 'live') this.say('Valendo!', '', 1.2); else if (e.phase === 'freeze') this.say(G.s.mode.rounds ? `Rodada ${e.round}` : 'Prepare-se', G.s.mode.ladder ? '' : 'B abre a loja.', 3); }
+    else if (e.k === 'phase') { if (e.phase === 'live') this.say('Valendo!', '', 1.2); else if (e.phase === 'freeze') this.say(G.s.mode.rounds ? `Rodada ${e.round}` : 'Prepare-se', G.s.mode.ladder ? '' : `${hot('buy')} abre a loja.`, 3); }
     else if (e.k === 'chat') this.line('<b>[Todos] ' + name(e.p) + '</b> ' + esc(e.text));
     else if (e.k === 'radio') this.line(`<b class="c${G.me.team}">${name(e.p)}</b> ${esc(e.text)}`);
     else if (e.k === 'left') this.line(`${esc(e.name)} saiu da partida`); else if (e.k === 'team') this.line(`${name(e.p)} passou para a equipe <b class="c${e.team}">${TEAM_NAME[e.team]}</b>`); else if (e.k === 'restart') this.line('Partida reiniciada');
@@ -75,7 +75,7 @@ export class Hud {
     const up = (t: number) => { const l = G.snap.players.filter((q) => q.team === t); return G.s.mode.rounds && G.snap.players.length > 2 ? `<small>${l.filter((q) => q.alive).length} de ${l.length}</small>` : ''; }, wait = m.phase === 'wait';
     const tr = G.train, pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
     if (tr) this.set('score', `<div class="big t0">${tr.kills}</div><div class="t ${tr.until && tr.until - m.time < 10 ? 'low' : ''}">${tr.until ? Math.ceil(tr.until - m.time) : 'Treino'}<small>${tr.until ? 'segundos' : settings.trBest ? `recorde ${settings.trBest}` : 'eliminações'}</small></div><div class="stat"><b>${pct(tr.hits, tr.shots)}</b> acerto<br><b>${pct(tr.heads, tr.kills)}</b> cabeça</div>`);
-    else if (G.s.mode.practice) this.set('score', `<div></div><div class="t">Practice<small>N: noclip ${p.noclip ? 'ligado' : 'desligado'}</small></div><div></div>`);
+    else if (G.s.mode.practice) this.set('score', `<div></div><div class="t">Practice<small>${hot1('noclip')}: noclip ${p.noclip ? 'ligado' : 'desligado'}</small></div><div></div>`);
     else if (G.s.mode.bomb) {
       const wing = (side:number) => {
         const team = m.sides.indexOf(side), roster = G.snap.players.filter(q=>q.team===team);
@@ -95,14 +95,14 @@ export class Hud {
     this.el.money.hidden = !G.s.mode.practice && (m.free || !G.s.mode.rounds); this.set('money', G.s.mode.practice ? '$ ∞' : `$${p.money}`);
     this.set('vit', `<span><span class="big ${p.hp < 30 ? 'low' : ''}">${p.hp}</span> <small>vida</small></span><span><span class="big">${p.armor}</span> <small>colete${p.helmet ? ' + capacete' : ''}</small></span>`);
     this.set('ammo', `<small>${esc(w.name)}${p.reloadEnd ? ', recarregando' : gun?.alt ? (w.alt === 'burst' ? ', rajada' : ', sem silenciador') : ''}</small><br>${gun ? `<span class="big">${G.s.mode.practice ? '∞' : gun.mag}</span>${G.s.mode.practice ? '' : ` <span class="res">/ ${G.s.mode.rounds ? gun.res : '∞'}</span>`}` : w.cls === 'nade' && p.nade ? `<span class="big">${G.s.mode.practice ? '∞' : p.nades[p.nade]}</span>` : p.slot === 5 ? '<span class="big">1</span>' : '<span class="big">–</span>'}`);
-    const id = activeId(p), it = (k: string, i: string, on: boolean, n = 1) => `<div class="plate ${on ? 'on' : ''}">${n > 1 ? n + '×' : ''}<img src="${i === 'knife' ? this.pic(p.knife) : G.icons[i]}" alt="${esc(WEAPONS[i]?.name ?? 'Bomba')}"> ${k}</div>`;
-    this.set('inv', (p.guns[0] ? it('1', p.guns[0].id, p.slot === 1) : '') + (p.guns[1] ? it('2', p.guns[1].id, p.slot === 2) : '') + it('3', 'knife', p.slot === 3) + (p.zeus ? it('3', 'zeus', p.slot === 5) : '') + NADES.filter((n) => p.nades[n]).map((n) => it('4', n, id === n, p.nades[n])).join('') + (p.bomb ? it('5', 'c4', p.slot === C4_SLOT) : ''));
+    const tag = (a: string) => keyName(keysOf(a).find(Boolean) ?? ''), id = activeId(p), it = (k: string, i: string, on: boolean, n = 1) => `<div class="plate ${on ? 'on' : ''}">${n > 1 ? n + '×' : ''}<img src="${i === 'knife' ? this.pic(p.knife) : G.icons[i]}" alt="${esc(WEAPONS[i]?.name ?? 'Bomba')}"> ${k}</div>`;
+    this.set('inv', (p.guns[0] ? it(tag('slot1'), p.guns[0].id, p.slot === 1) : '') + (p.guns[1] ? it(tag('slot2'), p.guns[1].id, p.slot === 2) : '') + it(tag('slot3'), 'knife', p.slot === 3) + (p.zeus ? it(tag('slot3'), 'zeus', p.slot === 5) : '') + NADES.filter((n) => p.nades[n]).map((n) => it(tag('slot4'), n, id === n, p.nades[n])).join('') + (p.bomb ? it(tag('slot5'), 'c4', p.slot === C4_SLOT) : ''));
     let hint = ''; const act = m.act;
     const by = act && G.snap.players.find((q) => q.id === act.pid);
     if (act && by?.team === p.team) hint = `${act.type === 'plant' ? 'Plantando' : 'Desarmando'}${act.pid === p.id ? '' : `: ${esc(by.name)}`}<div class="bar"><i style="width:${Math.round(((m.time - act.start) / (act.end - act.start)) * 100)}%"></i></div>`;
-    else if (p.alive && p.bomb && m.phase === 'live' && G.s.siteAt(p.pos)) hint = p.slot === C4_SLOT ? 'Segure o botão esquerdo ou E para plantar' : 'Segure E para plantar'; else if (p.alive && planted && m.sides[p.team] === 1 && Math.hypot(p.pos.x - m.bomb.pos.x, p.pos.z - m.bomb.pos.z) < 1.7) hint = 'Segure E para desarmar';
-    else { const d = p.alive && G.s.mode.rounds && G.snap.drops.find((q) => q.gun && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 1.5); if (d && d.gun) hint = `E pega ${esc(WEAPONS[d.gun.id].name)}`; }
-    if (!hint && wait) hint = 'Esperando jogadores. Abra o placar com Tab para adicionar bots.'; const seen = !p.alive && G.snap.players.find((q) => q.id === G.watch); if (!hint && seen) hint = `Assistindo ${esc(seen.name)}. Clique para trocar.`;
+    else if (p.alive && p.bomb && m.phase === 'live' && G.s.siteAt(p.pos)) hint = p.slot === C4_SLOT ? `Segure ${hot1('fire').toLowerCase()} ou ${hot1('use')} para plantar` : `Segure ${hot1('use')} para plantar`; else if (p.alive && planted && m.sides[p.team] === 1 && Math.hypot(p.pos.x - m.bomb.pos.x, p.pos.z - m.bomb.pos.z) < 1.7) hint = `Segure ${hot1('use')} para desarmar`;
+    else { const d = p.alive && G.s.mode.rounds && G.snap.drops.find((q) => q.gun && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 1.5); if (d && d.gun) hint = `${hot1('use')} pega ${esc(WEAPONS[d.gun.id].name)}`; }
+    if (!hint && wait) hint = `Esperando jogadores. Abra o placar com ${hot1('score')} para adicionar bots.`; const seen = !p.alive && G.snap.players.find((q) => q.id === G.watch); if (!hint && seen) hint = `Assistindo ${esc(seen.name)}. Clique para trocar.`;
     this.el.hint.hidden = !hint; if (hint) this.set('hint', hint);
 
     let zone = '', area = Infinity; for (const z of G.s.map.places ?? []) { const a = (z.x1 - z.x0) * (z.z1 - z.z0), q = G.focus; if (a < area && q.x > z.x0 && q.x < z.x1 && q.z > z.z0 && q.z < z.z1) { area = a; zone = z.name; } } this.set('place', zone);
@@ -117,11 +117,15 @@ export class Hud {
     drawCross(this.el.cross, settings, settings.crossDyn ? crossOpen(inac, this.game.cam.fov, innerHeight) : 0);
   }
   private radar(dt: number): void {
-    const G = this.game, g = this.g, p = G.me, { canvas, to, k } = this.plan, [x, y] = to(G.focus.x, G.focus.z), z = 10.5 / k; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 380, 380); g.translate(190, 190); g.rotate(G.yaw); g.scale(z, z); g.translate(-x, -y); g.drawImage(canvas, 0, 0);
-    const dot = (v: Vec3, c: string, r: number) => { const [a, b] = to(v.x, v.z); g.fillStyle = c; g.beginPath(); g.arc(a, b, r / z, 0, 7); g.fill(); };
-    for (const q of G.snap.players) { if (!q.alive) this.spots.delete(q.id); else if (q.id !== p.id && q.team === p.team) dot(q.pos, '#3f8fd0', 8); else if (G.seen.has(q.id)) this.spots.set(q.id, { pos: q.pos, t: 0.6 }); }
-    for (const [i, s] of this.spots) { s.t -= dt; if (s.t > 0) dot(s.pos, '#d5392a', 9); else this.spots.delete(i); }
-    if (G.snap.m.bomb.state === 'planted' || (G.snap.m.bomb.state === 'dropped' && G.snap.m.sides[p.team] === 0)) dot(G.snap.m.bomb.pos, '#ffd21f', 8);
-    g.setTransform(1, 0, 0, 1, 190, 190); g.fillStyle = '#fff'; g.strokeStyle = '#161a1d'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -14); g.lineTo(10, 11); g.lineTo(0, 5); g.lineTo(-10, 11); g.closePath(); g.stroke(); g.fill();
+    const G = this.game, p = G.me, b = G.snap.m.bomb, marks: Mark[] = [], full = G.board && settings.mmFull, px = settings.mmOn ? Math.round((190 * settings.mmSize) / 100) : 0;
+    for (const q of G.snap.players) { if (!q.alive) this.spots.delete(q.id); else if (q.id !== p.id && q.team === p.team) marks.push({ x: q.pos.x, z: q.pos.z, color: '#3f8fd0', r: 4.2, yaw: q.yaw }); else if (G.seen.has(q.id)) this.spots.set(q.id, { pos: q.pos, t: 0.6 }); }
+    for (const [i, s] of this.spots) { s.t -= dt; if (s.t > 0) marks.push({ x: s.pos.x, z: s.pos.z, color: '#d5392a', r: 4.5 }); else this.spots.delete(i); }
+    if (b.state === 'planted' || (b.state === 'dropped' && G.snap.m.sides[p.team] === 0)) marks.push({ x: b.pos.x, z: b.pos.z, color: '#ffd21f', r: 4, stick: true });
+    const key = `${px}${settings.mmRound}`; if (this.mm !== key) { this.mm = key; this.root.style.setProperty('--mm', `${px}px`); this.el.radar.classList.toggle('round', settings.mmRound); }
+    // mapa mais largo que alto: encosta no topo em vez de sobrar faixa vazia
+    if (full && this.big.hidden) { const [x0, z0, x1, z1] = G.s.map.bounds; this.big.style.marginTop = `calc(var(--big) * ${-Math.max(0, 1 - (z1 - z0) / (x1 - x0)) * 0.485})`; }
+    this.big.hidden = !full; this.el.radar.hidden = full || !px;
+    const c = (full ? this.big : this.el.radar) as HTMLCanvasElement; if (full || px) paintRadar(c, full ? this.big.clientWidth : px, G.s.map, this.plan, { x: G.focus.x, z: G.focus.z, yaw: G.yaw }, marks, settings, full);
   }
+  private mm = '';
 }

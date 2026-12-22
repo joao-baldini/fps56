@@ -14,14 +14,12 @@ import { weaponModel } from './render/weapons.ts';
 import type { Pipeline } from './render/pipeline.ts';
 import { Hud } from './ui/hud.ts';
 import { settings } from './settings.ts';
+import { actionOf, btnOf } from './binds.ts';
 import { sound } from './audio.ts';
 import { LocalSession, type Session } from './session.ts';
 import { Trainer } from './trainer.ts';
 
 const FOV = 73.74;
-const KEYS: Record<string, number> = { KeyW: Btn.FWD, KeyS: Btn.BACK, KeyA: Btn.LEFT, KeyD: Btn.RIGHT, Space: Btn.JUMP, ControlLeft: Btn.CROUCH, KeyC: Btn.CROUCH, ShiftLeft: Btn.WALK, KeyR: Btn.RELOAD, KeyE: Btn.USE };
-/** Atalhos de granada do CS: 6 HE, 7 luz, 8 fumaça, 9 chamariz, 0 fogo. */
-const NADE_KEY: Record<string, string> = { Digit6: 'he', Digit7: 'flash', Digit8: 'smoke', Digit9: 'decoy' };
 /** Acima desta velocidade (m/s) o passo faz barulho. */
 const LOUD = RUN_SPEED * 0.54;
 interface Puppet { c: Character; shots: number; kick: number; deadT: number; deadDir: number; stride: number }
@@ -29,14 +27,14 @@ interface Puppet { c: Character; shots: number; kick: number; deadT: number; dea
 /** Entrada, câmera e desenho de uma partida; quem simula é a `Session`. */
 export class Game {
   cam = new THREE.PerspectiveCamera(FOV, 1, 0.05, 220); scene = new THREE.Scene();
-  yaw = 0; pitch = 0; held = 0; paused = true; done = false;
+  yaw = 0; pitch = 0; held = 0; paused = true; /** Placar aberto: o minimapa vira o mapa completo. */ board = false; done = false;
   /** Inimigos à vista agora e o nome de quem está sob a mira. */
   seen = new Set<number>(); aim: { name: string; team: number } | null = null; train: Trainer | null = null;
   /** Morto na rodada: companheiro que a câmera segue. */
   watch = -1; focus: Vec3 = v3(); private deadT = 0;
   readonly s: Session; readonly icons: Record<string, string>;
   private pipe: Pipeline; private vm: ViewModel; private uniforms: ViewModel[] = []; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
-  private acc = 0; private seq = 0; private sel = ''; private tap = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
+  private acc = 0; private seq = 0; private sel = ''; private tap = 0; private down = new Set<string>(); private pulse = 0; private sent = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
   private drops = new Map<number, THREE.Object3D>(); private nades = new Map<number, THREE.Object3D>(); private bomb: THREE.Object3D;
   private onEvent: (e: GameEvent) => void;
 
@@ -60,47 +58,44 @@ export class Game {
   /** No treino, clique ou E sobre um botão da parede mexe nele em vez de atirar. */
   private press(): boolean { return !!this.train?.press(this.cam.position, this.cam.getWorldDirection(new THREE.Vector3())); }
 
-  key(code: string, down: boolean): boolean {
-    if (down && code === 'KeyE' && this.press()) return true;
-    const b = KEYS[code];
-    if (b) { if (down) { this.held |= b; this.tap |= b; } else this.held &= ~b; return true; }
-    if (!down) return false;
-    if (/^Digit[1-5]$/.test(code)) this.sel = code[5];
-    else if (NADE_KEY[code]) this.sel = NADE_KEY[code];
-    else if (code === 'Digit0') this.sel = this.me.nades.inc ? 'inc' : 'molotov';
-    else if (code === 'KeyQ') this.sel = 'last';
-    else if (code === 'KeyN' && this.s.mode.practice) this.sel = 'noclip';
-    else if (code === 'KeyF') this.vm.inspect();
-    else if (code === 'KeyG') {
+  /** Tecla, botão do mouse ou roda (`once`: aperta e solta na hora). As ações vêm dos ajustes. */
+  input(code: string, down: boolean, once = false): void {
+    if (!down) { if (this.down.delete(code)) { this.held = 0; for (const c of this.down) this.held |= btnOf(actionOf(c)); } return; }
+    const a = actionOf(code), b = btnOf(a); if (!a) return;
+    if ((a === 'fire' || a === 'alt') && !this.me.alive && this.watch >= 0) { this.follow(a === 'alt' ? -1 : 1); return; }
+    if ((a === 'fire' || a === 'use') && this.press()) return;
+    if (b) { if (once) this.pulse |= b; else { this.down.add(code); this.held |= b; this.tap |= b; } return; }
+    if (/^slot\d$/.test(a)) this.sel = a[4];
+    else if (a === 'he' || a === 'flash' || a === 'smoke' || a === 'decoy') this.sel = a;
+    else if (a === 'burn') this.sel = this.me.nades.inc ? 'inc' : 'molotov';
+    else if (a === 'last') this.sel = 'last';
+    else if (a === 'next' || a === 'prev') this.cycle(a === 'next' ? 1 : -1);
+    else if (a === 'noclip' && this.s.mode.practice) this.sel = 'noclip';
+    else if (a === 'inspect') this.vm.inspect();
+    else if (a === 'drop') {
       // A ação confiável pode chegar antes do comando de seleção do convidado.
       const bomb = this.me.bomb && (this.sel === '5' || this.me.slot === C4_SLOT);
       if (bomb) this.sel = '';
       this.act({ a: bomb ? 'dropC4' : 'drop' });
     }
-    else if (code === 'Enter') this.act({ a: 'ready' });
-    else return false;
-    return true;
+    else if (a === 'ready') this.act({ a: 'ready' });
   }
   /** Próximo companheiro vivo para assistir. */
   private follow(d: number): void { const l = this.snap.players.filter((o) => o.alive && o.team === this.me.team && o.id !== this.me.id); if (!l.length) { this.watch = -1; return; } const i = l.findIndex((o) => o.id === this.watch), o = l[(i + d + l.length) % l.length]; this.watch = o.id; this.yaw = o.yaw; this.pitch = -0.12; }
-  button(b: number, down: boolean): void {
-    if (down && !this.me.alive && this.watch >= 0) { this.follow(b === 2 ? -1 : 1); return; }
-    const f = b === 0 ? Btn.FIRE : b === 2 ? Btn.ALT : 0;
-    if (!f || (down && b === 0 && this.press())) return;
-    if (down) { this.held |= f; this.tap |= f; } else this.held &= ~f;
-  }
-  wheel(d: number): void {
+  private cycle(d: number): void {
     const p = this.me, o = [p.guns[0] ? '1' : '', p.guns[1] ? '2' : '', '3', ...NADES.filter((n) => p.nades[n]), p.bomb ? '5' : ''].filter(Boolean), i = o.indexOf(p.slot === C4_SLOT ? '5' : p.slot === 4 ? p.nade : p.slot === 5 ? '3' : String(p.slot));
-    this.sel = o[(i + (d > 0 ? 1 : o.length - 1)) % o.length];
+    this.sel = o[(i + d + o.length) % o.length];
   }
   look(mx: number, my: number): void {
     const z = this.me.zoom ? settings.zoomSens / (activeWeapon(this.me).zoom?.[this.me.zoom - 1] ?? 1) : 1, k = 0.022 * DEG * settings.sens * z;
     this.yaw -= mx * k; this.pitch = clamp(this.pitch - my * k, -1.55, 1.55);
   }
-  releaseAll(): void { this.held = this.tap = 0; }
+  releaseAll(): void { this.held = this.tap = this.pulse = 0; this.down.clear(); }
 
   private step(): void {
-    const c: Cmd = { seq: ++this.seq, b: this.held | this.tap, yaw: this.yaw, pitch: this.pitch, sel: this.sel, rt: this.s.rt };
+    // cada giro da roda precisa de um aperto novo: espera a tecla aparecer solta por um tick
+    const q = this.pulse & ~this.sent, b = this.held | this.tap | q; this.pulse &= ~(q | this.held); this.sent = b;
+    const c: Cmd = { seq: ++this.seq, b, yaw: this.yaw, pitch: this.pitch, sel: this.sel, rt: this.s.rt };
     this.tap = 0; this.sel = ''; this.s.step(c); this.events();
   }
   /** Avança a simulação; roda também com a aba escondida quando a partida é online. */

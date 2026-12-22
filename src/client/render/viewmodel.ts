@@ -35,6 +35,32 @@ class Spring {
   hit(peak: number): void { this.v += peak * this.w * Math.E; }
   set(x = 0): void { this.x = x; this.v = 0; }
 }
+/** Coice de uma pistola: graus que o cano sobe, recuo em metros, segundos para subir e para assentar, e quanto o punho torce (graus). */
+interface Coice { up: number; back: number; rise: number; fall: number; twist: number }
+const coice = (up: number, back: number, rise: number, fall: number, twist: number): Coice => ({ up, back, rise, fall, twist });
+const COICE: Record<string, Coice> = {
+  deagle: coice(31, 0.03, 0.05, 0.62, 6), r8: coice(27, 0.026, 0.05, 0.6, 5),
+  usp: coice(10, 0.012, 0.03, 0.34, 2.4), p2000: coice(10.5, 0.012, 0.03, 0.34, 2.6), glock: coice(8.5, 0.011, 0.028, 0.3, 2.6), p250: coice(13, 0.014, 0.03, 0.36, 3), fiveseven: coice(9, 0.012, 0.028, 0.32, 2.2),
+  dualies: coice(13, 0.014, 0.03, 0.34, 2.5), tec9: coice(9, 0.012, 0.026, 0.28, 2.4), cz75: coice(8, 0.011, 0.024, 0.26, 2.2), zeus: coice(5, 0.008, 0.04, 0.35, 1),
+};
+/** O estalo do coice: sobe rápido, fica um instante em cima, cai passando um pouco do ponto e assenta. Só mexe na arma da tela, nunca na mira. */
+class Flip {
+  private t = 9; private from = 0; private peak = 0; private side = 1; private c = COICE.usp; v = 0; w = 0;
+  hit(c: Coice): void { this.c = c; this.from = this.v; this.peak = 1 + clamp(this.v, 0, 1) * 0.22; this.side = Math.random() < 0.7 ? 1 : -0.6; this.t = 0; }
+  stop(): void { this.t = 9; this.v = this.w = 0; }
+  step(dt: number): void {
+    this.t += dt; const { rise, fall } = this.c, u = (this.t - rise) / fall;
+    if (u < 0) this.v = lerp(this.from, this.peak, 1 - (1 - this.t / rise) ** 3); else this.v = u > 2.5 ? 0 : this.peak * Math.exp(-3.8 * u) * (Math.cos(4.6 * u) + (3.8 / 4.6) * Math.sin(4.6 * u));
+    // balanço do punho para os lados, que morre junto com a volta
+    this.w = this.t / fall > 3 ? 0 : this.side * this.peak * Math.sin((this.t / fall) * 7.5) * Math.exp((-this.t / fall) * 3.2);
+  }
+  /** Gira `o` em torno do punho, somando ao que ele já tem. */
+  apply(o: THREE.Object3D): void {
+    if (!this.v && !this.w) return; const { up, back, twist } = this.c, a = this.v * up * DEG, y = -0.075, z = 0.055, c = Math.cos(a), s = Math.sin(a);
+    o.rotation.x += a; o.rotation.z += this.w * twist * DEG; o.rotation.y -= this.w * twist * 0.35 * DEG;
+    o.position.x += this.w * twist * 0.0006; o.position.y += y - (y * c - z * s); o.position.z += z - (y * s + z * c) + this.v * back;
+  }
+}
 /** Para onde o jogador aponta, em radianos e sem o recuo: como em viewmodel_recoil 0, a arma não sobe com a rajada. */
 export interface View { yaw: number; pitch: number }
 
@@ -73,7 +99,7 @@ export class ViewModel {
   private equip(id: string, p: PlayerState): void {
     if (this.gun) this.rig.remove(this.gun.root);
     if (this.twin) { this.rig.remove(this.twin.root, this.r2); this.twin = null; }
-    this.gun = weaponModel(id); this.rig.add(this.gun.root); this.id = id; this.shots = p.shots; this.kick = 0; this.kickS.set(); this.rollS.set(); this.look = 99; if (id === 'knife') this.knife.equip(p.knife);
+    this.gun = weaponModel(id); this.rig.add(this.gun.root); this.id = id; this.shots = p.shots; this.kick = 0; this.kickS.set(); this.rollS.set(); this.coice.stop(); this.coice2.stop(); this.look = 99; if (id === 'knife') this.knife.equip(p.knife);
     if (id === 'dualies') { this.twin = weaponModel(id); this.rig.add(this.twin.root, this.r2); }
   }
 
@@ -94,10 +120,10 @@ export class ViewModel {
     if (p.shots !== this.shots) {
       this.shots = p.shots; this.look = 99;
       if (w.cls === 'knife') this.knife.attack(p.nextFire - p.t > 0.7);
-      else if (w.cls !== 'nade') { this.kickS.hit(0.95); this.rollS.hit((Math.random() - 0.5) * 0.6); this.slideT = 0; this.star = 0.105 + Math.random() * 0.035; this.flash.material.rotation = Math.random() * 6.3; this.flashT = (w.silenced && !bare) || w.cls === 'taser' ? 0 : 0.032; }
+      else if (w.cls !== 'nade') { this.kickS.hit(0.95); this.rollS.hit((Math.random() - 0.5) * 0.6); this.slideT = 0; if (COICE[id]) (this.twin && p.shots % 2 === 0 ? this.coice2 : this.coice).hit(COICE[id]); this.star = 0.105 + Math.random() * 0.035; this.flash.material.rotation = Math.random() * 6.3; this.flashT = (w.silenced && !bare) || w.cls === 'taser' ? 0 : 0.032; }
     }
     const e = (r: number) => 1 - Math.exp(-dt * r), pistol = w.cls === 'pistol' || w.cls === 'taser', pump = id === 'nova' || id === 'sawedoff' || id === 'mag7', dual = !!this.twin;
-    const heavy = w.cls === 'sniper' || w.cls === 'heavy' ? (w.auto ? 0.8 : 1.7) : pistol ? (id === 'deagle' || id === 'r8' ? 2 : 1.2) : 0.75;
+    const heavy = w.cls === 'sniper' || w.cls === 'heavy' ? (w.auto ? 0.8 : 1.7) : pistol ? 0.4 : 0.75;
     this.kick = Math.min(1.6, this.kickS.to(0, dt)); this.roll = this.rollS.to(0, dt); this.slideT += dt; this.look += dt;
     if (p.onGround && !this.wasGround) this.landS.hit(0.8); this.wasGround = p.onGround; const land = this.landS.to(0, dt), air = this.airS.to(p.onGround ? 0 : clamp(p.vel.y * 0.004, -0.02, 0.014), dt), crouch = this.crouchS.to(p.crouch, dt);
     // cl_bob: a velocidade do balanço muda no máximo 640 u/s por segundo, então ele entra e sai macio
@@ -120,6 +146,7 @@ export class ViewModel {
     this.rig.position.set(lerp(base[0], 0, a) + (bl * 0.8 + this.shift * free) * U - ins * 0.05, lerp(base[1], -this.gun.sight - 0.001, a) + (bv * 0.1 - (run * BOB.lower) / 40) * U * free - draw * 0.2 - land * 0.022 - air + tilt * 0.022 - crouch * 0.006 * (1 - a) + ins * 0.03, lerp(base[2], -0.25, a) - bv * 0.4 * U + this.kick * 0.028 * heavy * (1 - a * 0.4));
     this.rig.scale.setScalar(lerp(SIZE, 1, a)); // na mira óptica volta ao tamanho cheio, para a mira ficar alinhada
     this.rig.rotation.set(this.kick * 0.006 * heavy * (1 - a * 0.75) + bv * 0.4 * DEG - draw * 0.7 + tilt * 0.3 + ins * 0.12, -bl * 0.3 * DEG + free * 0.035 + turn * 0.75, this.roll * this.kick * 0.09 - bv * 0.5 * DEG + tilt * 0.42 + turn * 0.7);
+    this.coice.step(dt); this.coice2.step(dt); if (!dual) this.coice.apply(this.rig);
     // a faca tem mãos e poses próprias; do resto usa só o balanço
     const kn = w.cls === 'knife' && id !== 'c4'; this.held.visible = kn && p.alive;
     if (kn) { this.held.scale.setScalar(SIZE); this.held.position.set((bl * 0.8 + this.shift) * U + S.vmX * 0.012 + GRIP[0] * (1 - SIZE), GRIP[1] * (1 - SIZE) + (bv * 0.1 - (run * BOB.lower) / 40) * U - land * 0.022 - air - crouch * 0.006 + (S.vmZ - 1) * 0.012, GRIP[2] * (1 - SIZE) - bv * 0.4 * U - S.vmY * 0.014); this.held.rotation.set(bv * 0.4 * DEG, -bl * 0.3 * DEG, -bv * 0.5 * DEG); this.knife.update(dt); }
@@ -141,7 +168,7 @@ export class ViewModel {
     if (pistol && !rl && !tw) { this.l.position.set(-0.012, -0.045, 0.004); this.l.rotation.set(0.25, 0, 0.5); } else this.l.rotation.set(0, 0, 0);
 
     // ferrolho, telha e tambor
-    const sl = g.slide, manual = w.bolt || pump, cyc = manual ? clamp((this.slideT - 0.28) / 0.62, 0, 1) : clamp(this.slideT / 0.075, 0, 1), trav = pump ? 0.08 : w.bolt ? 0.07 : pistol ? 0.035 : 0.03, empty = pistol && gunState?.mag === 0 && !w.alt?.startsWith('fan') ? 0.03 : 0;
+    const sl = g.slide, manual = w.bolt || pump, cyc = manual ? clamp((this.slideT - 0.28) / 0.62, 0, 1) : clamp(this.slideT / (id === 'deagle' ? 0.11 : 0.075), 0, 1), trav = pump ? 0.08 : w.bolt ? 0.07 : id === 'deagle' ? 0.044 : pistol ? 0.035 : 0.03, empty = pistol && gunState?.mag === 0 && !w.alt?.startsWith('fan') ? 0.03 : 0;
     const zs = id === 'r8' ? 0 : Math.max(Math.sin(cyc * Math.PI) * trav, empty * (rack || rl > 0.8 ? 0 : 1), rack * trav);
     const alt = this.shots % 2 === 1; sl.position.z = dual && !alt ? empty : zs; sl.rotation.z = 0;
     if (id === 'r8') { const c = p.cock ? clamp((now - p.cock) / 0.2, 0, 1) : 0; sl.position.set(0, -c * 0.006, c * 0.012); }
@@ -155,7 +182,8 @@ export class ViewModel {
     if (pump) this.l.position.z += sl.position.z;
     if (this.twin) {
       const y = rl ? Math.sin(clamp(rl, 0, 1) * Math.PI) * -0.12 : 0; g.root.position.set(0.12, y, 0); this.r.position.set(0.12, y, 0); this.twin.root.position.set(-0.12, y, 0); this.r2.position.set(-0.12, y, 0);
-      this.twin.slide.position.z = alt ? empty : zs; g.root.rotation.set(alt ? this.kick * 0.015 : 0, 0.03, 0); this.twin.root.rotation.set(alt ? 0 : this.kick * 0.015, -0.03, 0); g.mag.position.set(0, 0, 0);
+      this.twin.slide.position.z = alt ? empty : zs; g.root.rotation.set(0, 0.03, 0); this.twin.root.rotation.set(0, -0.03, 0); g.mag.position.set(0, 0, 0);
+      this.r.rotation.set(0, 0, 0); this.r2.rotation.set(0, 0, 0); this.coice.apply(g.root); this.coice.apply(this.r); this.coice2.apply(this.twin.root); this.coice2.apply(this.r2);
     }
 
     this.sun.intensity += (lerp(0.35, 2.6, lit) - this.sun.intensity) * e(8); this.hemi.intensity = lerp(0.7, 1, lit); this.scene.environmentIntensity = lerp(0.55, 0.95, lit);
@@ -163,6 +191,7 @@ export class ViewModel {
     this.flash.visible = this.flashT > 0; this.flashT -= dt; this.flash.position.copy(this.muzzle); if (this.flash.visible) this.flash.scale.setScalar(this.star * (a > 0.5 ? 0.6 : 1));
     this.rig.visible = p.alive && !kn && !(w.scope === 'full' && p.zoom > 0) && this.ads < 0.6;
   }
+  private coice = new Flip(); private coice2 = new Flip();
   private swayX = new Spring(60); private swayY = new Spring(60); private kickS = new Spring(38); private rollS = new Spring(24); private landS = new Spring(12); private airS = new Spring(16); private crouchS = new Spring(22); private bobS = new Spring(16); private shiftS = new Spring(12);
   private screw = 0; private screwId = ''; private wasBare = false;
 }

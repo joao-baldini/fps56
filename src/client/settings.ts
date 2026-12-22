@@ -23,6 +23,10 @@ export interface Settings extends Graphics {
   preset: Preset; aspect: number; fpsMax: number; showFps: boolean; bright: number; contrast: number; satur: number; sharp: number;
   vmFov: number; vmX: number; vmY: number; vmZ: number; knife: string; leftHand: boolean; vmBob: number;
   crossColor: string; crossSize: number; crossGap: number; crossThick: number; crossOutline: number; crossAlpha: number; crossDot: boolean; crossT: boolean; crossDyn: boolean;
+  /** Teclas trocadas, por ação: principal e segunda. O que não está aqui segue o padrão de binds.ts. */
+  binds: Record<string, [string, string]>;
+  /** Minimapa: girar com a mira, boneco no centro, zoom, tamanho e ícones em %, opacidade do mapa, redondo e mapa completo no placar. */
+  mmOn: boolean; mmRotate: boolean; mmCenter: boolean; mmZoom: number; mmSize: number; mmIcon: number; mmAlpha: number; mmRound: boolean; mmFull: boolean;
   /** Sala de treino: as regras dos alvos e o recorde do desafio. */
   tr_count: number; tr_arc: number; tr_dist: string; tr_move: string; tr_armor: boolean; tr_head: boolean; tr_ammo: boolean; trBest: number;
   map: string; mode: string; diff: string; economy: boolean;
@@ -34,6 +38,7 @@ export const DEFAULTS: Settings = {
   preset: 'alto', ...PRESETS.alto, aspect: 0, fpsMax: 0, showFps: true, bright: 100, contrast: 100, satur: 100, sharp: 0,
   vmFov: 60, vmX: 1, vmY: 1, vmZ: 0, knife: 'padrao', leftHand: false, vmBob: 100,
   crossColor: '#5dff7f', crossSize: 6, crossGap: 3, crossThick: 2, crossOutline: 1, crossAlpha: 100, crossDot: false, crossT: false, crossDyn: true,
+  binds: {}, mmOn: true, mmRotate: true, mmCenter: true, mmZoom: 100, mmSize: 100, mmIcon: 100, mmAlpha: 100, mmRound: false, mmFull: true,
   tr_count: 10, tr_arc: 180, tr_dist: 'medio', tr_move: 'parado', tr_armor: true, tr_head: false, tr_ammo: false, trBest: 0,
   map: 'poeira', mode: 'duelo', diff: 'medio', economy: false, duA: 1, duB: 1, duR: 7, boA: 5, boB: 5, boR: 7, boEco: true,
 };
@@ -45,6 +50,7 @@ export function merge(raw: unknown, old = false): Settings {
   if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw)) if (k in out && typeof v === typeof out[k] && (typeof v !== 'number' || Number.isFinite(v))) out[k] = v;
   const q = (raw as { quality?: string } | null)?.quality, p = q === 'baixa' ? 'baixo' : q === 'media' ? 'medio' : null;
   if (p) Object.assign(out, PRESETS[p], { preset: p });
+  out.binds = Object.fromEntries(Object.entries(out.binds ?? {}).filter(([, v]) => Array.isArray(v) && v.length === 2 && v.every((k) => typeof k === 'string' && k.length < 24)));
   // quem usava o padrão antigo passa para o novo; quem tinha mexido continua vendo a arma no mesmo lugar, até o limite
   if (old) { const z = (raw as { vmZ?: number } | null)?.vmZ; out.vmZ = typeof z !== 'number' || z === -1 ? 0 : Math.min(2, Math.max(-2, z + 2)); }
   return out as unknown as Settings;

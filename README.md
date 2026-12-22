@@ -7,7 +7,9 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Duelo do 1v1 ao 8v8:** escolha quantos jogam em cada equipe e quantas rodadas vencem. Dá para jogar 2 amigos contra 5 bots.
 - **Bomba 5v5:** plantar e desarmar em dois pontos, com a economia do CS2, troca de lado e bots que jogam em equipe.
 - **Online:** um jogador cria a sala, os outros digitam o código em "Entrar em uma sala".
-- **Placar (Tab):** o botão direito solta o cursor para adicionar ou remover bots, trocar de equipe e reiniciar a partida.
+- **Teclas:** em Ajustes, cada ação aceita duas teclas, botões do mouse ou a roda. As teclas citadas aqui são as padrão.
+- **Minimapa:** em Ajustes, dá para girar ou fixar, centralizar o boneco, mudar zoom, tamanho, ícones, opacidade e formato.
+- **Placar (Tab):** mostra o mapa completo e não interrompe o movimento; o botão direito solta o cursor para adicionar ou remover bots, trocar de equipe e reiniciar a partida.
 - **Mata-mata para 12:** 6 contra 6. Crie a sala e passe o código; quem entra ocupa o lugar de um bot, mesmo com a partida andando.
 - **Bots:** quatro dificuldades. Andam por malha de navegação, dividem posições, usam granadas, avisam pelo rádio, retomam o ponto e economizam.
 - **Treino:** alvos parados ou em movimento e painéis na parede para ajustar mira, arma na tela e regras. Tem desafio de 60 segundos.
