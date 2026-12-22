@@ -109,7 +109,7 @@ export class Game {
         const from = own ? this.muzzleWorld() : this.pup.get(e.p)?.c.muzzle.clone() ?? new THREE.Vector3(e.o.x, e.o.y, e.o.z);
         sound.shot(w, quiet, own ? undefined : e.o, !own && this.muffled(e.o));
         if (w.cls === 'taser') { this.fx.zap(from, e.d[0], w.range); break; }
-        if (!quiet) this.fx.flash(from);
+        if (!quiet && !own) this.fx.flash(from);
         const tg = this.snap.players.filter((p) => p.id !== e.p && p.alive).map((p) => ({ id: p.id, pose: p }));
         for (const d of e.d) { const r = traceBullet(this.s.world, e.o, d, w, tg); for (const i of r.impacts) this.fx.impact(i.pos, i.normal, i.mat); if (!quiet) this.fx.tracer(from, r.end); }
         if (own && w.bolt) sound.click('bolt', undefined, 0.45); if (own && (w.id === 'nova' || w.id === 'sawedoff' || w.id === 'mag7')) sound.click('pump', undefined, 0.32);

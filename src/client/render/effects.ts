@@ -41,7 +41,8 @@ export class Effects {
   }
   blood(p: Vec3, hs: boolean): void { const r = () => (Math.random() - 0.5) * 2.4; for (let i = 0; i < some(hs ? 9 : 5); i++) this.bit(p, [r(), r() + 0.8, r()], hs && i < 4 ? 0xfff0c0 : 0xa3231c, 0.07, 0.4, { g: 7, a: 0.85 }); }
   tracer(a: THREE.Vector3, b: Vec3): void { const t = this.tr[this.ti++ % TRACERS]; t.a.copy(a); t.d.set(b.x - a.x, b.y - a.y, b.z - a.z); t.L = t.d.length(); if (t.L < 3) return; t.d.divideScalar(t.L); t.t = 0; t.m.visible = true; t.m.lookAt(0, 0, 0); }
-  flash(p: THREE.Vector3): void { this.light.position.copy(p); this.light.intensity = 14; this.bit(p, [0, 0, 0], 0xffd07a, 0.5, 0.05, { add: true }); }
+  /** Tiro dos outros: só um brilho curto na boca do cano. O próprio é desenhado junto da arma. */
+  flash(p: THREE.Vector3): void { this.bit(p, [0, 0, 0], 0xffd07a, 0.26, 0.04, { add: true }); }
   boom(kind: string, p: Vec3): void {
     const r = () => Math.random() - 0.5; if (kind === 'smoke') return; if (kind === 'decoy') { for (let i = 0; i < 6; i++) this.bit(p, [r() * 3, Math.random() * 2, r() * 3], 0x8a857c, 0.4, 0.7, { grow: 1, a: 0.5, puff: true }); return; } const big = kind === 'bomb' ? 4 : 1; this.light.position.set(p.x, p.y + 0.5, p.z); this.light.intensity = 90 * big;
     if (kind === 'flash') { this.bit(p, [0, 0, 0], 0xffffff, 4, 0.12, { add: true }); return; }

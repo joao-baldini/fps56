@@ -41,6 +41,13 @@ function wave(t: number, period: number): number { const c = (t % period) / peri
 export interface View { yaw: number; pitch: number; px: number; py: number }
 
 /** Arma e mãos em primeira pessoa: cena própria, sem atravessar paredes. */
+/** Clarão pequeno da boca do cano: miolo claro e pontas curtas, que somem antes da borda. */
+function muzzleStar(): THREE.CanvasTexture {
+  const N = 64, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d')!, d = x.createImageData(N, N);
+  for (let i = 0; i < N * N; i++) { const u = ((i % N) + 0.5) / N * 2 - 1, v = (Math.floor(i / N) + 0.5) / N * 2 - 1, r = Math.hypot(u, v), a = Math.atan2(v, u), R = 0.42 + 0.5 * Math.pow(Math.abs(Math.cos(a * 2.5)), 5) * (0.75 + 0.25 * Math.sin(a * 2 + 1)), k = Math.max(0, 1 - r / R); d.data.set([255, 150 + 105 * Math.min(1, k * 1.6), 60 + 195 * Math.min(1, k * k * 1.8), 255 * Math.min(1, k * 1.7)], i * 4); }
+  x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
 export class ViewModel {
   scene = new THREE.Scene();
   cam = new THREE.PerspectiveCamera(50, 1, 0.01, 5);
@@ -52,14 +59,13 @@ export class ViewModel {
   private kick = 0; private roll = 0; private shots = 0; private slideT = 9; private bobT = 0; private bobV = 0; private shift = 0; private clock = 0; private trail: { t: number; yaw: number; pitch: number }[] = []; private ads = 0; private land = 0; private air = 0; private look = 99; private wasGround = true;
   private sun = new THREE.DirectionalLight(0xfff2dd, 2.6);
   private hemi = new THREE.HemisphereLight(0xdcebff, 0xa8987a, 1);
-  private flash: THREE.Group; private flashT = 0;
+  private flash: THREE.Sprite; private flashT = 0; private star = 0.09;
 
   constructor(pipe: Pipeline, team: number) {
     const c = team ? [0x3478a0, 0xd4dadd] : [0xb5a27c, 0x4a3d31];
     this.r = hand(true, c[0], c[1]); this.l = hand(false, c[0], c[1]); this.r2 = hand(true, c[0], c[1]); this.r2.scale.x = -1; this.r2.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = (m.material as THREE.Material).clone(); (m.material as THREE.Material).side = THREE.DoubleSide; } });
     this.rig.add(this.r, this.l); this.knife = new KnifeRig(c[0], c[1]); this.held.add(this.knife.root); this.flip.add(this.rig, this.held); this.pivot.add(this.flip); this.scene.add(this.pivot, this.sun, this.hemi); this.sun.position.set(-0.6, 1, 0.5); this.scene.environment = studio(pipe.renderer);
-    const f = new Kit(); for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.28; f.rod([0, 0, 0], [Math.cos(a) * 0.05, Math.sin(a) * 0.05, -0.05], 0.012, 0.001, 0xffd98a, 'glow', 5); }
-    this.flash = f.rod([0, 0, 0.01], [0, 0, -0.14], 0.02, 0.002, 0xfff3cf, 'glow', 6).build(); this.scene.add(this.flash); this.video();
+    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: muzzleStar(), color: 0xffffff, transparent: true, depthWrite: false })); this.scene.add(this.flash); this.video();
   }
   /** O ajuste usa a escala do CS (campo horizontal em 4:3). */
   video(): void { this.cam.fov = (2 * Math.atan(Math.tan((S.vmFov * Math.PI) / 360) * 0.75) * 180) / Math.PI; this.flip.scale.x = S.leftHand ? -1 : 1; }
@@ -87,7 +93,7 @@ export class ViewModel {
     if (p.shots !== this.shots) {
       this.shots = p.shots; this.look = 99;
       if (w.cls === 'knife') this.knife.attack(p.nextFire - p.t > 0.7);
-      else if (w.cls !== 'nade') { this.kick = Math.min(1.5, this.kick + 1); this.roll = (Math.random() - 0.5) * 0.6; this.slideT = 0; this.flashT = (w.silenced && !bare) || w.cls === 'taser' ? 0 : 0.045; }
+      else if (w.cls !== 'nade') { this.kick = Math.min(1.5, this.kick + 1); this.roll = (Math.random() - 0.5) * 0.6; this.slideT = 0; this.star = 0.105 + Math.random() * 0.035; this.flash.material.rotation = Math.random() * 6.3; this.flashT = (w.silenced && !bare) || w.cls === 'taser' ? 0 : 0.032; }
     }
     const e = (r: number) => 1 - Math.exp(-dt * r), pistol = w.cls === 'pistol' || w.cls === 'taser', pump = id === 'nova' || id === 'sawedoff' || id === 'mag7', dual = !!this.twin;
     const heavy = w.cls === 'sniper' || w.cls === 'heavy' ? (w.auto ? 0.8 : 1.7) : pistol ? (id === 'deagle' || id === 'r8' ? 2 : 1.2) : 0.75;
@@ -146,7 +152,7 @@ export class ViewModel {
 
     this.sun.intensity += (lerp(0.35, 2.6, lit) - this.sun.intensity) * e(8); this.hemi.intensity = lerp(0.7, 1, lit); this.scene.environmentIntensity = lerp(0.55, 0.95, lit);
     this.pivot.updateMatrixWorld(true); const from = this.twin && !alt ? this.twin : g; this.muzzle.copy(bare ? from.bare : from.muzzle).applyMatrix4(from.root.matrixWorld);
-    this.flashT -= dt; this.flash.visible = this.flashT > 0; this.flash.position.copy(this.muzzle); this.flash.rotation.set(this.rig.rotation.x, this.rig.rotation.y, Math.random() * 6); this.flash.scale.setScalar((0.8 + Math.random() * 0.6) * (a > 0.5 ? 0.5 : 1));
+    this.flash.visible = this.flashT > 0; this.flashT -= dt; this.flash.position.copy(this.muzzle); if (this.flash.visible) this.flash.scale.setScalar(this.star * (a > 0.5 ? 0.6 : 1));
     this.rig.visible = p.alive && !kn && !(w.scope === 'full' && p.zoom > 0) && this.ads < 0.6;
   }
   private screw = 0; private screwId = ''; private wasBare = false;
