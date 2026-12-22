@@ -4,9 +4,11 @@
 // Inunda o mapa andando, caindo e pulando; todo apoio alcançado fora das áreas ganha um prisma invisível em cima.
 import fs from 'node:fs';
 const R=new URL('../src/shared/',import.meta.url).href,OUT=new URL('../src/shared/maps/mirageData.ts',import.meta.url);
-const {fit}=await import(R+'maps/shell.ts');const {getMap}=await import(R+'maps/index.ts');const {World}=await import(R+'world.ts');const {MapBuilder}=await import(R+'maps/builder.ts');
+const {fit}=await import(R+'maps/shell.ts');const {getMap}=await import(R+'maps/index.ts');const {World}=await import(R+'world.ts');const {MapBuilder}=await import(R+'maps/builder.ts');const {vila}=await import(R+'maps/vila.ts');
 const d=fs.readFileSync(new URL('../src/client/render/mirage.bin',import.meta.url)),ab=d.buffer.slice(d.byteOffset,d.byteOffset+d.length);
-const map=getMap('mirage');map.solids.length=0;fit(map,ab);const base=new World(map.solids),mesh=base.shell.mesh;
+const map=getMap('mirage');map.solids.length=0;fit(map,ab);const base=new World(map.solids),mesh=base.shell.mesh,things=vila(),town=new World(things);
+// objetos da vila: sólidos do mapa, não da malha
+const boxes=things.map(s=>{const k=c=>s.verts.map(v=>v[c]);return ['x','y','z'].map(c=>[Math.min(...k(c)),Math.max(...k(c))])}),onTown=(x,y,h)=>boxes.some(([a,b,c])=>X(x)>a[0]-.45&&X(x)<a[1]+.45&&Z(y)>c[0]-.45&&Z(y)<c[1]+.45&&Math.abs(Y(h)-b[1])<.12);
 const U=.0254,G=8,HX=16*U,EPS=.001,ITER=+(process.argv[3]??6);
 const X=x=>(x+400)*U,Y=h=>(h+224)*U,Z=y=>(-y-640)*U,H=y=>y/U-224;
 // ---- áreas andáveis do original
@@ -15,9 +17,10 @@ for(const l of fs.readFileSync(process.argv[2],'utf8').split('\n')){const c=l.tr
  for(let i=Math.floor((a.x0-72)/G);i<=(a.x1+72)/G+1;i++)for(let j=Math.floor((a.y0-72)/G);j<=(a.y1+72)/G+1;j++){const x=i*G,y=j*G,e=Math.max(a.x0-x,x-a.x1,a.y0-y,y-a.y1,0);if(e<=72){const k=wk(i,j);if(!W.has(k))W.set(k,[]);W.get(k).push([e,a.lo,a.hi])}}}
 const PROP=new Set([1,14,-1,18]);
 // caixas, bancadas e a van: apoio legítimo acima do piso, dentro da área jogável
-const legal=(x,y,h,id)=>{const l=W.get(wk(Math.round(x/G),Math.round(y/G)));if(!l)return 0;if(l.some(([e,a,b])=>e<=48&&h>=a-28&&h<=b+(e<=40?26:10)))return 1;return PROP.has(id)&&l.some(([e,a,b])=>e<=72&&h>a-24&&h<=b+156)?2:0};
+const legal=(x,y,h,id)=>{const l=W.get(wk(Math.round(x/G),Math.round(y/G)));if(!l)return 0;if(l.some(([e,a,b])=>e<=48&&h>=a-28&&h<=b+(e<=40?26:10)))return 1;return l.some(([e,a,b])=>h>a-24&&(e<=40&&h<=b+76||PROP.has(id)&&e<=72&&h<=b+156))?2:0};
+// balcões, bancos e muretas de até 76 unidades também seguram: telhado, muro e beirada alta são barrados
 const clips=[];let floorNodes=[];
-const world=()=>{const b=new MapBuilder();for(const c of clips)addPrism(b,c);return new World(b.solids)};
+const world=()=>{const b=new MapBuilder();b.solids.push(...things);for(const c of clips)addPrism(b,c);return new World(b.solids)};
 function addPrism(b,c){const n=c.p.length,lo=c.p.map(([x,y,h])=>({x:X(x),y:Y(h),z:Z(y)})),hi=c.p.map(([x,y])=>({x:X(x),y:Y(c.top),z:Z(y)})),vs=[...hi,...lo];
   const faces=[hi.map((_,i)=>i),lo.map((_,i)=>2*n-1-i),...hi.map((_,i)=>[n+i,n+(i+1)%n,(i+1)%n,i])];b.solids.push({verts:vs,faces,mat:'cal',tint:0xffffff,uv:'world',clip:true,shot:false,visible:false})}
 const tri=i=>{const v=mesh.v,p=i*9;return [0,3,6].map(k=>[v[p+k]/U-400,-v[p+k+2]/U-640,v[p+k+1]/U-224])};
@@ -27,7 +30,7 @@ for(let it=0;it<ITER;it++){
   const sw=(x,y,h,dx,dy,dh,tall)=>{const hh=tall/2*U,ax=X(x),ay=Y(h)+hh,az=Z(y);let f=1,ny=0,ss=false,tri=-1;if(nb){const g=w.sweep({x:ax,y:ay,z:az},{x:ax+dx*U,y:ay+dh*U,z:az-dy*U},HX,hh,HX);f=g.fraction;ny=g.normal?.y??0;ss=g.startSolid}
     c0.fraction=f;c0.startSolid=c0.allSolid=false;c0.tri=-1;mesh.sweep(ax,ay,az,dx*U,dh*U,-dy*U,HX,hh,HX,EPS,c0);if(c0.startSolid)ss=true;if(c0.fraction<f){f=c0.fraction;ny=c0.ny;tri=c0.tri}return {f,ny,ss,tri}};
   const nodes=[],seen=new Map(),bad=new Map(),good=new Set();
-  const add=(x,y,h,t,how)=>{const k=wk(Math.round(x/G),Math.round(y/G)),l=seen.get(k);if(l){if(l.some(n=>Math.abs(nodes[n].h-h)<6))return}const id=t<0?-9:(mesh.tag[t]&31)-1,ok=legal(x,y,h,id);if(!ok){const b=bad.get(t)??[];b.push([x,y,h,how]);bad.set(t,b);return}good.add(t);if(l)l.push(nodes.length);else seen.set(k,[nodes.length]);nodes.push({x,y,h,ok,how})};
+  const add=(x,y,h,t,how)=>{const k=wk(Math.round(x/G),Math.round(y/G)),l=seen.get(k);if(l){if(l.some(n=>Math.abs(nodes[n].h-h)<6))return}const id=t<0?onTown(x,y,h)?1:-9:(mesh.tag[t]&31)-1,ok=legal(x,y,h,id);if(!ok){const b=bad.get(t)??[];b.push([x,y,h,how]);bad.set(t,b);return}good.add(t);if(l)l.push(nodes.length);else seen.set(k,[nodes.length]);nodes.push({x,y,h,ok,how})};
   const fall=(x,y,h,tall,how)=>{const g=sw(x,y,h,0,0,-600,tall);if(g.ss||g.f===1||g.ny<.7)return;add(x,y,h-600*g.f,g.tri,how)};
   for(const s of map.spawns.flat())fall(s.x/U-400,-s.z/U-640,H(s.y)+20,72,0);
   const D=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]],t0=performance.now();
@@ -58,12 +61,12 @@ for(let it=0;it<ITER;it++){
 
 // piso visto de cima em volta de cada ponto pisável; tipo 0 aberto, 1 coberto, 2 objeto baixo, 3 objeto alto
 const cells=new Map(),key=wk,done=new Set();
-const down=(x,y,h)=>{const r=mesh.hits({x:X(x),y:Y(h),z:Z(y)},{x:0,y:-1,z:0},4).find(q=>q.front);return r?H(Y(h)-r.t):-1e9};
+const down=(x,y,h)=>{const r=mesh.hits({x:X(x),y:Y(h),z:Z(y)},{x:0,y:-1,z:0},4).find(q=>q.front),g=town.sweep({x:X(x),y:Y(h),z:Z(y)},{x:X(x),y:Y(h)-4,z:Z(y)},.001,.001,.001),f=r?H(Y(h)-r.t):-1e9;return g.fraction<1&&!g.startSolid?Math.max(f,H(Y(h)-4*g.fraction)):f};
 for(const {x,y,h,ok} of floorNodes){if(ok!==1)continue;const ci=Math.round(x/G),cj=Math.round(y/G);
   for(let i=ci-2;i<=ci+2;i++)for(let j=cj-2;j<=cj+2;j++){const q=Math.round(h/12),dk=key(i,j)*1000+q+500;if(done.has(dk))continue;done.add(dk);
     const px=i*G,py=j*G;
     // parede no caminho entre o ponto e o quadrado
-    const o={x:X(x),y:Y(h+40),z:Z(y)},v={x:(px-x)*U,y:0,z:-(py-y)*U};if(mesh.hits(o,v,1).some(q=>q.front)){done.delete(dk);continue}
+    const o={x:X(x),y:Y(h+40),z:Z(y)},v={x:(px-x)*U,y:0,z:-(py-y)*U};if(mesh.hits(o,v,1).some(q=>q.front)||!town.clear(o,{x:X(px),y:o.y,z:Z(py)})){done.delete(dk);continue}
     const f=down(px,py,h+40);if(f<h-28||f>h+28)continue;
     const l=cells.get(key(i,j))??[];if(l.some(c=>Math.abs(c.h-f)<30))continue;const up=mesh.hits({x:X(px),y:Y(f+60),z:Z(py)},{x:0,y:1,z:0},7).some(q=>q.front);l.push({h:f,roof:up?1:0});cells.set(key(i,j),l)}}
 // buracos pequenos cercados de piso: caixas, colunas e bancadas

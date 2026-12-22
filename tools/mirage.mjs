@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {Quaternion,Vector3} from 'three';
 // Conversor para o GLB fornecido. Execute da raiz com node tools/mirage.mjs <arquivo.glb>.
-// Depois rode tools/mirage-clips.mjs para refazer os bloqueios e o radar.
+// Depois rode tools/mirage-vila.mjs (troca de objetos) e tools/mirage-clips.mjs para refazer os bloqueios e o radar.
 if(!process.argv[2])throw Error('Informe o arquivo GLB da Mirage.');
 const data=fs.readFileSync(process.argv[2]),end=20+data.readUInt32LE(12);
 const gltf=JSON.parse(data.subarray(20,end));

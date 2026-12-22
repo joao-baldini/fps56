@@ -37,6 +37,7 @@ export const MATS = {
   cal: { step: 'stone', pen: 0.12, dust: 0xf4f2ea },
   lages: { step: 'stone', pen: 0.1, dust: 0xc9c2b4 },
   pintura: { step: 'wood', pen: 0.6, dust: 0xd8d2c4 },
+  caixote: { step: 'wood', pen: 0.75, dust: 0xd9c49c },
   glow: { step: 'metal', pen: 0.3, dust: 0xffffff },
 } satisfies Record<string, MatDef>;
 

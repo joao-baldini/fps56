@@ -4,11 +4,13 @@ import { readyMap } from './malha.ts';
 import { point } from '../src/shared/maps/mirage.ts';
 import { initNav, navFor } from '../src/shared/nav.ts';
 import { World } from '../src/shared/world.ts';
-import { dist, dist2d, type Vec3 } from '../src/shared/math.ts';
+import { cross, dist, dist2d, dot, sub, type Vec3 } from '../src/shared/math.ts';
 import { Match } from '../src/shared/match.ts';
 import { Bot } from '../src/shared/bot.ts';
 import { Squad } from '../src/shared/squad.ts';
 import { VillaPlan } from '../src/shared/villaPlan.ts';
+import { newPlayer, stepPlayer } from '../src/shared/player.ts';
+import { Btn, DT, U } from '../src/shared/constants.ts';
 
 await initNav();
 const map=readyMap('mirage'), play=map.play!, world=new World(map.solids), nav=navFor(map,world);
@@ -83,13 +85,23 @@ test('As vistas para o mar deixam passar o olhar, mas não o jogador',()=>{
 test('A bala para onde a parede é desenhada: nada sobra nas quinas',()=>{
   // pelas quinas das caixas do A: o corpo da caixa barra, um palmo para fora passa
   const mesh=world.shell!.mesh, from=point(-445,-1900,-110);
+  const town=map.solids.filter(s=>s.visible).flatMap(s=>s.faces.map(f=>f.map(i=>s.verts[i])));
+  const face=(o:Vec3,d:Vec3,f:Vec3[])=>{
+    for(let k=1;k<f.length-1;k++){
+      const [a,b,c]=[f[0],f[k],f[k+1]], u=sub(b,a), v=sub(c,a), q=cross(d,v), det=dot(u,q); if(Math.abs(det)<1e-9)continue;
+      const w=sub(o,a), s=dot(w,q)/det, r=cross(w,u), t=dot(d,r)/det, L=dot(v,r)/det; if(s>=0&&t>=0&&s+t<=1&&L>0)return L;
+    }
+    return 1e9;
+  };
   let n=0;
   for(let i=0;i<360;i++){
     const a=i*Math.PI/180, d={x:Math.cos(a),y:-0.02,z:Math.sin(a)}, hit=world.ray(from,d,60)[0], tri=mesh.hits(from,d,60).find(h=>h.front);
-    assert.equal(hit?.enter,tri?.t); if(hit)n++;
+    // o desenho é a malha mais as faces dos objetos da vila
+    const seen=Math.min(tri?.t??1e9,...town.map(f=>face(from,d,f)));
+    assert.ok(Math.abs((hit?.enter??1e9)-seen)<2e-3,`${i}: ${hit?.enter} ${seen}`); if(hit)n++;
   }
   assert.ok(n>300);
-  for(const s of map.solids)assert.ok(!s.shot,'bloqueio invisível parando bala');
+  for(const s of map.solids)assert.equal(s.shot,s.visible,'bloqueio invisível parando bala');
 });
 
 test('Jungle e demais pisos seguram quem cai em qualquer ponto',()=>{
@@ -113,4 +125,28 @@ test('Telhados e muretas fora do mapa não seguram ninguém; A e B ficam entre a
   assert.equal(at(-445,-2202,-180),'A');assert.equal(at(-2050,268,-160),'B');
   for(const [x,y] of [[-445,-1980],[-700,-2200],[-200,-2200]])assert.equal(at(x,y,-176),'');
   for(const [x,y] of [[-2050,0],[-2300,268],[-1800,268],[-2050,540]])assert.equal(at(x,y,-160),'');
+});
+
+/** Corre de um ponto ao outro pulando e agachando no ar; devolve o caminho em unidades do mapa. */
+const leap=(x:number,y:number,h:number,tx:number,ty:number,run=0,n=110)=>{
+  const p=newPlayer(1,'x',0), a=point(x,y,h), b=point(tx,ty,h), yaw=Math.atan2(-(b.x-a.x),-(b.z-a.z)), way:number[][]=[]; p.alive=true; p.pos={...a};
+  for(let i=0;i<n;i++){
+    const X=p.pos.x+p.vel.x*.16, Z=p.pos.z+p.vel.z*.16, far=(X-b.x)*(a.x-b.x)+(Z-b.z)*(a.z-b.z)>0; // solta antes, pelo embalo
+    stepPlayer(p,{seq:i+1,b:(far?Btn.FWD:0)|(i===run+8?Btn.JUMP:0)|(i>run+8&&i<run+50?Btn.CROUCH:0),yaw,pitch:0,sel:'',rt:0},world,DT,{});
+    way.push([p.pos.x/U-400,-p.pos.z/U-640,p.pos.y/U-224]);
+  }
+  return way;
+};
+
+test('Balcão do mercado, banco da rua e caixas dos bombs dão para pular e subir',()=>{
+  // balcão: de um lado ao outro, em mais de um ponto
+  for(const y of [-570,-545])for(const [a,b] of [[-1800,-1690],[-1700,-1815]]){
+    const w=leap(a,y,-167,b,y,0,150).at(-1)!; assert.ok((w[0]-b)*Math.sign(b-a)>-14,`balcão ${y} ${a}: ${w}`);
+  }
+  // em cima: caixas do bomb A, poço e caixotes do B, barco, lavadouro e capela a partir dele
+  for(const [n,x,y,h,tx,ty,top] of [['ânforas',-420,-2090,-179,-319,-2102,-103],['mármore',-557,-1930,-179,-557,-2040,-103],['caixotes do A',-170,-2270,-167,-272,-2281,-99],['ânforas do fundo',-440,-2340,-171,-328,-2348,-93],['poço',-1927,270,-159,-1927,389,-90],['lavadouro',-960,-2380,-167,-906,-2454,-104],['capela',-906,-2454,-104,-860,-2525,-40],['caixas de peixe',-2300,560,-130,-2312,640,-86],['barco',-2312,640,-86,-2321,700,-39]] as [string,number,number,number,number,number,number][]){
+    const w=leap(x,y,h+1,tx,ty,0,160).at(-1)!; assert.ok(Math.abs(w[2]-top)<3,`${n}: ${w} em vez de ${top}`);
+  }
+  // rua do CT: por cima do banco, sem parede no ar
+  const w=leap(-1695,-1010,-225,-1695,-1230,10,200); assert.ok(Math.min(...w.map(q=>q[1]))<-1150,`banco: ${w.at(-1)}`);
 });

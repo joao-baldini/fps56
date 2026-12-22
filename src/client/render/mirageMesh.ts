@@ -33,6 +33,8 @@ function parts(p:Int16Array, idx:Uint32Array, ni:number, nv:number, id:number): 
     }
   }
   for(const c of all.values()){
+    // A cor sai do lugar da peça, e não do número do vértice: refazer a malha não muda a pintura.
+    c.key=Math.abs(Math.round(c.lo[0])*31+Math.round(c.lo[1])*17+Math.round(c.lo[2])*7);
     // Espessura e comprimento em planta pelos eixos principais, para portas em qualquer ângulo.
     const mx=c.sx/c.n,my=c.sy/c.n,a=c.xx/c.n-mx*mx,b=c.yy/c.n-my*my,k=c.xy/c.n-mx*my,r=Math.hypot((a-b)/2,k);
     c.thin=Math.sqrt(12*Math.max(0,(a+b)/2-r));c.len=Math.sqrt(12*Math.max(0,(a+b)/2+r));c.h=c.hi[2]-c.lo[2];
@@ -78,6 +80,8 @@ function decode(data:ArrayBuffer):Batch[] {
       if(x<-1780&&y>100&&y<620&&z>-70&&c.len>240&&c.thin>90)return ['cal',0xfff3dc];
       if(x<-2040&&y>620&&y<830&&z<-60)return ['pintura',SEA];
       if(blue(c))return ['pintura',paint];
+      // Arco de ferradura da porta ao lado do A.
+      if(x>-380&&x<-240&&y>-1510&&y<-1465)return ['pintura',COBALT];
       const k=c.key%7;
       return ['pintura',k===0?0x86aacb:k===1?0xe9e4d8:k===2?0xb78a59:OAK];
     }

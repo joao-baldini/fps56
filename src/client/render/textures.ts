@@ -42,6 +42,12 @@ const DEFS: Record<MatId, [string, number, (g: G, r: () => number) => void]> = {
     g.save(); g.translate(N / 2, N / 2); g.rotate(-Math.PI / 4); g.fillStyle = '#ad7d46'; g.fillRect(-N * 0.56, -30, N * 1.12, 60); g.strokeRect(-N * 0.56, -30, N * 1.12, 60); g.restore();
     g.fillStyle = '#4b3218'; for (const x of [30, N - 30]) for (const y of [30, N - 30]) { g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill(); }
   }],
+  // caixote de porto: tábuas claras, para a pintura dar a cor
+  caixote: ['#f1f0ec', 1, (g, r) => {
+    for (let i = 0; i < 6; i++) { g.fillStyle = ['#efeeea', '#e2e1dc', '#f8f7f4'][i % 3]; g.fillRect(0, (i * N) / 6, N, N / 6 - 4); g.fillStyle = 'rgba(40,46,54,.55)'; g.fillRect(0, ((i + 1) * N) / 6 - 5, N, 5); grain(g, r, 0, (i * N) / 6, N, N / 6, '#a9a7a0'); }
+    const w = 52; g.fillStyle = '#d9d7d0'; g.strokeStyle = 'rgba(60,58,54,.6)'; g.lineWidth = 4; for (const [x, y, a, b] of [[0, 0, w, N], [N - w, 0, w, N], [0, 0, N, w], [0, N - w, N, w], [N / 2 - w / 2, 0, w, N]]) { g.fillRect(x, y, a, b); g.strokeRect(x, y, a, b); }
+    g.fillStyle = '#6a6458'; for (const x of [26, N / 2, N - 26]) for (const y of [26, N - 26]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+  }],
   wood: ['#a97e4d', 2, (g, r) => { for (let i = 0; i < 6; i++) { g.fillStyle = ['#a97e4d', '#9c7242', '#b58a58'][i % 3]; g.fillRect((i * N) / 6, 0, N / 6 - 4, N); } grain(g, r, 0, 0, N, N, '#80592e'); }],
   metal: ['#dfe2e5', 2, (g, r) => { blot(g, r, 30, '#c3c8cc', 0.16); specks(g, r, 500, ['#b4b9bd', '#ffffff'], 2); }],
   container: ['#e6e8ea', 1.2, (g, r) => {

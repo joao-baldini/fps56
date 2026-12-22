@@ -1,4 +1,5 @@
 import { clips, floors } from './mirageData.ts';
+import { vila } from './vila.ts';
 import { MapBuilder, type GameMap, type Theme, type Play, type Floor } from './builder.ts';
 import { U } from '../constants.ts';
 import { v3 } from '../math.ts';
@@ -24,14 +25,14 @@ const play:Play={
       balcony:[p(-610,-1190),p(-705,-1280),p(-705,-1060,-192)],
       plant:p(-460,-2100,-176),smoke:p(-780,-2190,-176),cut:p(-960,-1510,-160),fire:p(-240,-2006),flash:p(-420,-1860,-176),
       clear:[p(-510,-1890,-176),p(-770,-1920,-176),p(-200,-2230),p(-620,-1620)],
-      hold:[p(-680,-2250),p(-970,-1510,-160),p(-270,-2000),p(-760,-1590),p(-775,-1820),p(-760,-2050,-176)],
+      hold:[p(-680,-2250),p(-970,-1510,-160),p(-262,-1986),p(-760,-1590),p(-775,-1820),p(-760,-2050,-176)],
       after:[p(-380,-1720),p(-200,-2230),p(-410,-2260),p(-620,-1620),p(-770,-1920)],
       recover:[p(-760,-2050,-176),p(-680,-2250),p(-620,-1620),p(-770,-1820)]
     },{
       through:p(600,810,-136),via:p(300,-400,-160),entry:apps,short,third:van,
       line:[p(-2050,708,-48),p(-1740,710,-48),apps,p(-1850,750,-48),p(-1810,790,-48)],
       balcony:[p(-1130,140),short,p(-1050,262)],plant:p(-2060,250,-160),
-      smoke:p(-2190,-225,-160),cut:p(-1570,130),fire:p(-2090,360,-160),flash:p(-1960,326,-160),
+      smoke:p(-2190,-225,-160),cut:p(-1570,130),fire:p(-2090,360,-160),flash:p(-1960,316,-160),
       clear:[p(-2010,270,-160),p(-1560,190),van,p(-1800,270,-160)],
       hold:[p(-2150,100,-160),p(-1610,-40),p(-2210,490),p(-1760,-90),p(-2190,-150),p(-1820,490)],
       after:[van,p(-1560,190),p(-2150,100,-160),p(-1610,-40),p(-2060,-110,-160)],
@@ -44,7 +45,7 @@ const play:Play={
   midUtility:{cart,flash:p(-200,-650,-242),smoke:p(-190,-540,-224),peek:[p(-1150,-625),p(-590,-740,-264),windowMid,p(-830,-710,-264)]},
   defense:[
     {
-      long:[p(-680,-2250),p(-270,-2000),p(-770,-1920),p(-775,-1820)],
+      long:[p(-680,-2250),p(-262,-1986),p(-770,-1920),p(-775,-1820)],
       cross:[p(-970,-1510,-160),p(-760,-2050,-176),p(-760,-1590),p(-410,-2260)],
       lane:[ramp,p(110,-1540),palace],link:[connector,p(-705,-1280),p(-380,-1720)],
       choke:ramp,connection:connector,ready:p(-510,-1890),trail:p(-680,-2250),
@@ -75,7 +76,7 @@ export function mirage(day:Theme):GameMap {
   const theme:Theme={...day,sunDir:v3(-.46,.8,.4),sun:0xfff4e2,sunI:4,sky:0xc2dbfa,ground:0xf2eee6,ambI:1.5,
     zenith:0x0a4fc4,horizon:0x8ec9f5,haze:0xfff0d2,fog:0xa9d3f3,fogNear:70,fogFar:380,clouds:0,sea:-14};
   const b=new MapBuilder(), plan:Floor[]=[];
-  fences(b);
+  fences(b); b.solids.push(...vila());
   // Rampa invisível rente aos bicos dos degraus na escada da TV, íngreme demais para subir aos saltinhos.
   b.ramp(p(716,682).x,p(716,682).z,p(884,580).x,p(884,580).z,p(0,0,-248).y,p(0,0,-136).y,'x-',{visible:false,shot:false});
   // Janela agachada: soleira em rampa, porque o vão não tem altura para o degrau.

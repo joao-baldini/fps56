@@ -3,6 +3,7 @@ import type { World } from '../../shared/world.ts';
 import { point } from '../../shared/maps/mirage.ts';
 import { rng, v3 } from '../../shared/math.ts';
 import { Kit } from './kit.ts';
+import { vilaDeco } from './vilaDeco.ts';
 
 type P = [number, number, number];
 const WHITE = 0xfbfaf5, CREAM = 0xf3dcae, BLUE = 0x1d62c4, DOME = 0x1f74d0, TILE = 0xb9643f, IRON = 0x2b3a4a, LEAF = [0x3f7a35, 0x57913f, 0x2f6430];
@@ -97,7 +98,7 @@ export function cyclades(world: World): THREE.Group {
   };
 
   const group = new THREE.Group();
-  place();
+  place(); vilaDeco(k);
   const props = k.build(); props.traverse((o) => { o.receiveShadow = true; }); group.add(props, f.build());
   return group;
 
