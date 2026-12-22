@@ -10,19 +10,19 @@ export function windowTribute(): THREE.Mesh {
   canvas.width = 1024;
   canvas.height = 256;
   const g = canvas.getContext('2d')!;
-  g.fillStyle = '#252521';
+  g.fillStyle = '#f7f5ee';
   g.fillRect(0, 0, 1024, 256);
-  g.strokeStyle = '#c9a566';
+  g.strokeStyle = '#1f5fb4';
   g.lineWidth = 5;
   g.strokeRect(13, 13, 998, 230);
-  g.fillStyle = '#c9a566';
+  g.fillStyle = '#1f5fb4';
   g.fillRect(247, 48, 4, 160);
   g.textAlign = 'center';
   g.font = 'bold 91px Arial, sans-serif';
-  g.fillStyle = '#fff2d7';
+  g.fillStyle = '#174a94';
   g.fillText('FURIA CAMPEÃ', 626, 123, 686);
   g.font = 'bold 48px Arial, sans-serif';
-  g.fillStyle = '#efc785';
+  g.fillStyle = '#2f74c4';
   g.fillText('PGL MAJOR SINGAPURA 2026', 626, 195, 686);
 
   const map = new THREE.CanvasTexture(canvas);

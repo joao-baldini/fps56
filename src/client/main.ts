@@ -52,7 +52,7 @@ function showcase(): void {
   const map = getMap(settings.map), scene = new THREE.Scene(), sun = lights(scene, map); scene.add(buildWorld(map, new World(map.solids)), hero.root, rival.root); show = { scene, map: settings.map, sun };
 }
 function drawShow(t: number, dt: number): void {
-  const s = getMap(settings.map).spawns[0][0], f = new THREE.Vector3(-Math.sin(s.yaw), 0, -Math.cos(s.yaw)), r = new THREE.Vector3(-f.z, 0, f.x), c = new THREE.Vector3(s.x, s.y, s.z).addScaledVector(f, 2.2), wide = innerWidth > 900;
+  const m = getMap(settings.map), s = m.stage ?? m.spawns[0][0], f = new THREE.Vector3(-Math.sin(s.yaw), 0, -Math.cos(s.yaw)), r = new THREE.Vector3(-f.z, 0, f.x), c = new THREE.Vector3(s.x, s.y, s.z).addScaledVector(f, 2.2), wide = innerWidth > 900;
   hero.root.position.copy(c).addScaledVector(r, -0.42); rival.root.position.copy(c).addScaledVector(r, 0.55).addScaledVector(f, 0.5);
   const v = { pitch: -0.12 + Math.sin(t) * 0.01, crouch: 0, speed: 0, moveX: 0, moveZ: 0, ground: true, reloading: false, kick: 0, alive: true, deadT: 0, deadDir: 1 };
   hero.update({ ...v, yaw: s.yaw + Math.PI - 0.5, weapon: 'ak47' }, dt); rival.update({ ...v, yaw: s.yaw + Math.PI + 0.45, weapon: 'm4a1s' }, dt);

@@ -64,6 +64,26 @@ const DEFS: Record<MatId, [string, number, (g: G, r: () => number) => void]> = {
     g.globalAlpha = 1; cracks(g, r, 6, '#a58e6a');
   }],
   dirt: ['#a8987a', 6, (g, r) => { blot(g, r, 60, '#8d7d60', 0.12); blot(g, r, 34, '#8ea05c', 0.12); specks(g, r, 2600, ['#7d6d52', '#c4b596', '#8a9a58'], 3); }],
+  // cal passada a brocha: quase branca, com camadas largas e leves
+  cal: ['#f8f6f0', 5, (g, r) => {
+    blot(g, r, 36, '#dfe1e2', 0.1); blot(g, r, 30, '#ffffff', 0.35); g.lineWidth = 5;
+    for (let i = 0; i < 60; i++) { const x = r() * N, y = r() * N, w = 40 + r() * 90, a = (r() - 0.5) * 0.7; g.strokeStyle = i % 2 ? 'rgba(255,255,255,.3)' : 'rgba(206,212,216,.07)'; for (const dx of [-N, 0]) for (const dy of [-N, 0]) { g.beginPath(); g.moveTo(x + dx, y + dy); g.quadraticCurveTo(x + dx + w / 2, y + dy + a * 30, x + dx + w, y + dy + a * w); g.stroke(); } }
+    specks(g, r, 160, ['#e6e5df', '#ffffff'], 2);
+  }],
+  // pedra irregular com a junta pintada de branco, como nas ruas das Cíclades
+  lages: ['#ebe7da', 4, (g, r) => {
+    const n = 10, q = N / n, c = ['#bdb7ab', '#c8c1b3', '#b3aea4', '#d0c8b9', '#bab6ae', '#c4baa6'], pt: number[][] = []; for (let i = 0; i < n * n; i++) pt.push([(i % n + 0.12 + r() * 0.76) * q, (Math.floor(i / n) + 0.12 + r() * 0.76) * q, r()]);
+    const at = (i: number, j: number) => { const p = pt[((j + n) % n) * n + (i + n) % n]; return [p[0] + Math.floor(i / n) * N, p[1] + Math.floor(j / n) * N, p[2]]; };
+    for (let j = -1; j <= n; j++) for (let i = -1; i <= n; i++) {
+      const [x, y, k] = at(i, j); let poly: number[][] = [[x - q * 2, y - q * 2], [x + q * 2, y - q * 2], [x + q * 2, y + q * 2], [x - q * 2, y + q * 2]];
+      for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (a || b) { const [u, v] = at(i + a, j + b), dx = u - x, dy = v - y, L = Math.hypot(dx, dy), d = L / 2 - 2.8, side = (p: number[]) => ((p[0] - x) * dx + (p[1] - y) * dy) / L - d, out: number[][] = []; poly.forEach((p, h) => { const o = poly[(h + 1) % poly.length], s = side(p), t = side(o); if (s <= 0) out.push(p); if (s * t < 0) out.push([p[0] + (o[0] - p[0]) * s / (s - t), p[1] + (o[1] - p[1]) * s / (s - t)]); }); poly = out; }
+      if (poly.length < 3) continue; const mid = (a: number[], b: number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], m0 = mid(poly[poly.length - 1], poly[0]);
+      g.beginPath(); g.moveTo(m0[0], m0[1]); poly.forEach((p, h) => { const m = mid(p, poly[(h + 1) % poly.length]); g.quadraticCurveTo(p[0], p[1], m[0], m[1]); }); g.closePath(); g.fillStyle = c[Math.floor(k * 6)]; g.fill(); g.strokeStyle = 'rgba(90,84,74,.28)'; g.lineWidth = 2; g.stroke();
+    }
+    specks(g, r, 1500, ['#8d887e', '#d9d3c6'], 2); blot(g, r, 10, '#8f897c', 0.06);
+  }],
+  // tábuas pintadas: a cor vem do vértice
+  pintura: ['#f1f1ee', 1.6, (g, r) => { for (let i = 0; i < 6; i++) { g.fillStyle = ['#f4f4f1', '#e9e9e6', '#ffffff'][i % 3]; g.fillRect((i * N) / 6, 0, N / 6 - 3, N); g.fillStyle = 'rgba(40,46,54,.5)'; g.fillRect(((i + 1) * N) / 6 - 4, 0, 4, N); } grain(g, r, 0, 0, N, N, '#a9aeb2'); }],
   glow: ['#ffffff', 1, () => {}],
 };
 

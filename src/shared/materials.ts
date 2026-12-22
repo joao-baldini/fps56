@@ -33,6 +33,10 @@ export const MATS = {
   cobble: { step: 'stone', pen: 0.05, dust: 0xb8aa94 },
   stucco: { step: 'stone', pen: 0.13, dust: 0xe0cfae },
   dirt: { step: 'sand', pen: 0.05, dust: 0x9a8a6c },
+  // vila grega: parede caiada, piso de pedra com junta branca e madeira pintada
+  cal: { step: 'stone', pen: 0.12, dust: 0xf4f2ea },
+  lages: { step: 'stone', pen: 0.1, dust: 0xc9c2b4 },
+  pintura: { step: 'wood', pen: 0.6, dust: 0xd8d2c4 },
   glow: { step: 'metal', pen: 0.3, dust: 0xffffff },
 } satisfies Record<string, MatDef>;
 

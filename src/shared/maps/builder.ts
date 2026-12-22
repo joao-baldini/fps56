@@ -17,6 +17,8 @@ export interface Theme {
   zenith: number; horizon: number; haze: number;
   fog: number; fogNear: number; fogFar: number;
   clouds: number;
+  /** Altura do mar em volta do mapa. Sem ela, o horizonte é só céu. */
+  sea?: number;
   exposure: number;
 }
 
@@ -65,6 +67,8 @@ export interface GameMap {
   /** Bomba: [ataque, defesa]. */
   bombSpawns: [Spawn[], Spawn[]];
   dmSpawns: Spawn[];
+  /** Onde os bonecos posam no menu; sem ele, no primeiro nascimento. */
+  stage?: Spawn;
   sites: Site[];
   /** Nome dos lugares, do mais específico para o mais amplo: o bot avisa por eles e o radar mostra onde você está. */
   places?: Place[];

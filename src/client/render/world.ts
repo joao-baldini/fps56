@@ -1,5 +1,6 @@
 import { windowTribute } from './windowTribute.ts';
 import { mirageMesh } from './mirageMesh.ts';
+import { cyclades } from './cicladico.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameMap, Prop } from '../../shared/maps/builder.ts';
@@ -16,6 +17,8 @@ const mats = new Map<string, THREE.Material>();
 function surface(m: MatId): THREE.Material {
   const k = m + settings.shader; let o = mats.get(k); if (o) return o; const map = texture(m), metal = MATS[m].step === 'metal';
   o = settings.shader === 'alto' ? new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: m === 'metal' || m === 'panel' ? 0.4 : 1.6, vertexColors: true, roughness: metal ? 0.55 : m === 'marble' || m === 'tiles' ? 0.5 : 0.92, metalness: metal ? 0.12 : 0 }) : new THREE.MeshLambertMaterial({ map, vertexColors: true });
+  // relevo em quina muito rasante dá brilho infinito, que o bloom espalha pela tela inteira
+  if (settings.shader === 'alto') o.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = clamp(gl_FragColor.rgb, 0., 2.6);'); };
   mats.set(k, o); return o;
 }
 /** Aplica sombreador e sombras dos ajustes atuais a uma cena já montada. */
@@ -39,7 +42,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
   const root = new THREE.Group(), bins = new Map<MatId, { p: number[]; n: number[]; u: number[]; c: number[] }>(), col = new THREE.Color();
   if (map.id==='mirage') {
     // Mostra a malha física enquanto chegam os detalhes ou se a conexão cair.
-    const proxy=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshLambertMaterial({color:0xe4c7a0}),map.solids.length);
+    const proxy=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshLambertMaterial({color:0xf1eee6}),map.solids.length);
     const transform=new THREE.Matrix4();
     map.solids.forEach((s,i)=>{
       const lo=s.verts[7],hi=s.verts[1];
@@ -47,7 +50,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
       transform.setPosition((hi.x+lo.x)/2,(hi.y+lo.y)/2,(hi.z+lo.z)/2);
       proxy.setMatrixAt(i,transform);
     });
-    root.add(proxy, windowTribute());
+    root.add(proxy, windowTribute(), cyclades(world));
     void mirageMesh().then(batches=>{
       for(const {mat,geo} of batches){
         const o=new THREE.Mesh(geo,surface(mat));
@@ -85,7 +88,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 512;
     const paint = canvas.getContext('2d')!;
-    paint.strokeStyle = paint.fillStyle = '#d14e16';
+    paint.strokeStyle = paint.fillStyle = map.id === 'mirage' ? '#1c58b4' : '#d14e16';
     paint.lineWidth = 10;
     paint.setLineDash([42, 12]);
     paint.strokeRect(6, 6, 500, 500);
@@ -184,17 +187,28 @@ function props(list: Prop[]): THREE.Group {
 function sky(map: GameMap): THREE.Mesh {
   const t = map.theme, m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { zen: { value: new THREE.Color(t.zenith) }, hor: { value: new THREE.Color(t.horizon) }, haze: { value: new THREE.Color(t.haze) }, sun: { value: new THREE.Vector3(t.sunDir.x, t.sunDir.y, t.sunDir.z).normalize() }, cl: { value: t.clouds } },
+    uniforms: { zen: { value: new THREE.Color(t.zenith) }, hor: { value: new THREE.Color(t.horizon) }, haze: { value: new THREE.Color(t.haze) }, sun: { value: new THREE.Vector3(t.sunDir.x, t.sunDir.y, t.sunDir.z).normalize() }, cl: { value: t.clouds }, sea: { value: t.sea ?? 0 }, time: { value: 0 } }, defines: t.sea === undefined ? {} : { MAR: 1 },
     vertexShader: 'varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}',
-    fragmentShader: `varying vec3 d;uniform vec3 zen,hor,haze,sun;uniform float cl;
+    fragmentShader: `varying vec3 d;uniform vec3 zen,hor,haze,sun;uniform float cl,sea,time;
       float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);}
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
       void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(hor,zen,pow(y,.55));vec2 p=v.xz/(y+.18)*1.3;float f=n(p)*.5+n(p*2.1+3.)*.3+n(p*4.3)*.2;
-      c=mix(c,vec3(1.),smoothstep(1.-cl-.2,1.-cl+.25,f)*smoothstep(.02,.3,y)*.75);float s=max(dot(v,sun),0.);c+=haze*(pow(s,900.)*2.+pow(s,14.)*.18);gl_FragColor=vec4(c,1.);
+      c=mix(c,vec3(1.),smoothstep(1.-cl-.2,1.-cl+.25,f)*smoothstep(.02,.3,y)*.75);float s=max(dot(v,sun),0.);c+=haze*(pow(s,900.)*2.+pow(s,14.)*.18);
+      #ifdef MAR
+      if(v.y<0.){
+        // plano do mar visto da câmera: ondas pequenas perto, faixa lisa no horizonte
+        float t=max(cameraPosition.y-sea,2.)/max(-v.y,.0015);vec2 w=cameraPosition.xz+v.xz*t;float far=smoothstep(30.,420.,t);
+        float q=n(w*.55+time*vec2(.25,.12))*.5+n(w*1.4-time*vec2(.2,.35))*.3+n(w*3.1+time*.4)*.2;float swell=n(w*.05+time*.03);
+        vec3 deep=vec3(.004,.075,.27),light=vec3(.012,.2,.46);c=mix(deep,light,smoothstep(.25,.8,q)*.55*(1.-far)+swell*.25+far*.22);
+        vec3 R=normalize(vec3(v.x+(q-.5)*.35,-v.y,v.z+(q-.5)*.35));c+=vec3(1.,.95,.85)*pow(max(dot(R,sun),0.),90.)*.9*(1.-far*.5);
+        c=mix(c,hor*.8,smoothstep(500.,5000.,t)*.55);
+      }
+      #endif
+      gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
       }`,
   });
-  const o = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), m); o.frustumCulled = false; o.renderOrder = -1; return o;
+  const o = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), m); o.frustumCulled = false; o.renderOrder = -1; if (t.sea !== undefined) o.onBeforeRender = () => { m.uniforms.time.value = (performance.now() / 1000) % 3600; }; return o;
 }
 
 export function lights(scene: THREE.Scene, map: GameMap): THREE.DirectionalLight {

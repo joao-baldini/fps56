@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getMap } from '../src/shared/maps/index.ts';
+import { point } from '../src/shared/maps/mirage.ts';
 import { initNav, navFor } from '../src/shared/nav.ts';
 import { World } from '../src/shared/world.ts';
 import { dist, dist2d, type Vec3 } from '../src/shared/math.ts';
@@ -67,4 +68,14 @@ test('CTs passam agachados para a janela e a incendiária explode perto da carro
   }
   assert.ok(crossed);
   assert.ok(fire);
+});
+
+test('As vistas para o mar deixam passar o olhar, mas não o jogador',()=>{
+  const p=point;
+  for(const [from,to] of [[p(-1950,-1900,-270),p(-2300,-1900,-270)],[p(900,640,-215),p(900,900,-215)]]){
+    const up=(q:Vec3,h:number)=>({...q,y:q.y+h}), a=from, b=to;
+    assert.ok(world.clear(up(a,2.2),up(b,2.2)),JSON.stringify(a));
+    const hit=world.sweep(up(a,0.95),up(b,0.95),0.4064,0.9144,0.4064);
+    assert.ok(!hit.startSolid && hit.fraction<0.9,JSON.stringify(b));
+  }
 });
