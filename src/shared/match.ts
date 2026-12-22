@@ -779,7 +779,7 @@ export class Match {
       for (const c of this.clients.values()) {
         const p = c.p;
         if (!p.alive || !p.using || !p.onGround) continue;
-        if (p.bomb && this.siteAt(p.pos)) { this.act = { type: 'plant', pid: p.id, start: this.time, end: this.time + PLANT_TIME }; this.emit({ k: 'planting', p: p.id }); break; }
+        if (p.bomb && this.siteAt(p.pos)) { this.act = { type: 'plant', pid: p.id, start: this.time, end: this.time + PLANT_TIME }; this.emit({ k: 'planting', p: p.id }); this.noise(p.pos, 18, p.id, 'other'); break; }
         if (this.bomb.state === 'planted' && this.side(p.team) === 1 && dist(p.pos, this.bomb.pos) < 1.7) {
           this.act = { type: 'defuse', pid: p.id, start: this.time, end: this.time + (p.kit ? DEFUSE_KIT : DEFUSE_TIME) };
           this.emit({ k: 'defusing', p: p.id }); this.noise(p.pos, 18, p.id, 'other'); break;

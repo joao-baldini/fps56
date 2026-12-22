@@ -48,9 +48,36 @@ export class Sound {
   }
   step(m: StepSound, at?: Vec3, muffled = false): void {
     if (!this.ctx) return;
-    const [k, d, f] = { stone: [0.22, 60, 130], metal: [0.35, 36, 310], wood: [0.12, 42, 170], sand: [0.4, 30, 70], grass: [0.5, 28, 60] }[m]; let lp = 0;
-    const b = this.make('f' + m, 0.16, (t, n) => { lp += (n - lp) * k; return (lp * 1.1 + Math.sin(6.28 * f * t) * 0.5) * Math.exp(-t * d); });
-    this.play(b, at ? 0.95 : 0.24, at, { rate: 0.88 + Math.random() * 0.24, muffled, ref: 3.2 });
+    // Impacto do calcanhar, contato da sola e atrito. Quatro amostras por piso.
+    const [weight,grain,decay] = {
+      stone:[0.85,0.58,28], metal:[0.72,0.75,24], wood:[1,0.42,23],
+      sand:[0.38,0.78,17], grass:[0.32,0.68,19]
+    }[m];
+    const take=Math.floor(Math.random()*4), toe=0.043+take*0.006;
+    let bass=0, body=0, air=0;
+    const b=this.make('boot-'+m+take,0.29,(t,n)=>{
+      bass+=(n-bass)*0.024; body+=(n-body)*0.13; air+=(n-air)*0.54;
+      const u=Math.max(0,t-toe), heel=Math.min(t*750,1)*Math.exp(-t*decay);
+      const sole=Math.min(u*270,1)*Math.exp(-u*decay*0.86);
+      const scuff=(air-body)*grain*(heel*0.52+sole*0.83);
+      const knock=(bass*5.6+body*0.72)*weight*(heel+0.57*sole);
+      const ring=m==='metal' ? 0.12*Math.sin(t*2980)*Math.exp(-t*17) :
+        m==='wood' ? 0.14*Math.sin(t*845)*Math.exp(-t*24) : 0;
+      return knock+scuff+ring;
+    });
+    this.play(b,at?0.91:0.23,at,{rate:0.94+Math.random()*0.12,muffled,ref:3.4});
+  }
+  plant(at?: Vec3): void {
+    if (!this.ctx) return;
+    const buf=this.make('plant-start',0.38,(t,n)=>{
+      const snap=(start:number,hz:number,fall:number)=>{
+        const u=t-start;
+        return u<0?0:(1.45*n+0.68*Math.sin(2*Math.PI*hz*u))*Math.exp(-fall*u);
+      };
+      return snap(0,460,43)+0.93*snap(0.072,1780,64)+
+        (t>0.15?0.38*Math.sin(2*Math.PI*2570*t)*Math.exp(-(t-0.15)*21):0);
+    });
+    this.play(buf,at?0.91:0.58,at,{ref:8});
   }
   click(kind: 'mag' | 'bolt' | 'dry' | 'draw' | 'ui' | 'buy' | 'pin' | 'bounce' | 'pump' | 'shell' | 'screw' | 'swing' | 'stab', at?: Vec3, delay = 0): void {
     if (!this.ctx) return;

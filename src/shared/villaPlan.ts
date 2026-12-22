@@ -21,7 +21,7 @@ const courts: Court[] = [
     balcony: [pt(-21,-9),pt(-18,-10),pt(-23,-11)],
     plant: pt(-29,-20), smoke: pt(-20,-29), fire: pt(-38,-21), flash: pt(-31,-20),
     clear: [pt(-39,-22),pt(-29,-27),pt(-35,-17),pt(-23,-24)],
-    hold: [pt(-38,-21),pt(-24,-24),pt(-35,-27),pt(-28,-20),pt(-40,-17),pt(-22,-30)],
+    hold: [pt(-38,-21),pt(-24,-24),pt(-35,-27),pt(-28,-20),pt(-36,-19),pt(-22,-30)],
     after: [pt(-35,-19),pt(-28,-24),pt(-39,-22),pt(-28,-15),pt(-23,-20)],
     recover: [pt(-29,-26),pt(-24,-19),pt(-36,-26),pt(-31,-16)],
   }
@@ -29,11 +29,37 @@ const courts: Court[] = [
 const AZULEJO: Play = { courts, mid: [pt(-4,-12),pt(4,-12),pt(-7,-6)], midLook: [pt(3,11),pt(-7,6),pt(9,-5)] };
 /** Jogadas escritas para o mapa, se houver. */
 export const playOf = (map: GameMap): Play | undefined => map.play ?? (map.id==='azulejo' ? AZULEJO : undefined);
+// Cada par mantém uma linha longa e outra cruzada, com recuos junto à cobertura.
+const defense = [
+  {
+    long:[pt(34,-20),pt(29.6,-14),pt(38,-17),pt(37,-13)],
+    cross:[pt(25,-15),pt(39,-7),pt(22,-19),pt(23,-5)],
+    lane:[pt(34,2),pt(33,0),pt(31,-1)], link:[pt(17,-8,1.7),pt(20,-8,1.35)],
+    choke:pt(34,1), connection:pt(19,-8,1.7), swing:pt(33,-2), trail:pt(31,-6), ready:pt(35,-9.5), follow:pt(35,-5),
+    spare:pt(23,-13), flash:pt(34,2)
+  },
+  {
+    long:[pt(-36,-19),pt(-37,-28),pt(-34,-26),pt(-30,-25)],
+    cross:[pt(-24,-24),pt(-22,-30),pt(-28,-20),pt(-38,-21)],
+    lane:[pt(-36,-12),pt(-34,-14),pt(-31,-14)], link:[pt(-22,-12),pt(-23,-14)],
+    choke:pt(-36,-12), connection:pt(-23,-12), swing:pt(-36,-15), trail:pt(-32,-18), ready:pt(-36,-19), follow:pt(-34,-17),
+    spare:pt(-23,-20), flash:pt(-36,-11)
+  }
+];
+const middle = [pt(-4,-12),pt(4,-12),pt(-7,-6),pt(6,-5)];
+const midAngles = [pt(-5,1),pt(6,1),pt(0,2),pt(-7,6)];
+
 const styles = ['split 3+2','entrada longa','pressão no meio','contato','finta e volta'];
 
 /** Execuções, defesa e retomada com lugares marcados à mão. Os papéis duram a rodada. Perder o primeiro não muda a granada de quem já está alinhado. */
 export class VillaPlan {
   private style:number;
+  private pattern:number;
+  private pushSite:number;
+  private flasher=-1;
+  private pop=0;
+  private shift=new Map<number,number>();
+  private nextMove=new Map<number,number>();
   private roles = new Map<number,number>();
   private passed = new Set<number>();
   private launch = 0;
@@ -46,6 +72,8 @@ export class VillaPlan {
 
   constructor(round:number, seed:number, play:Play=AZULEJO) {
     this.play = play;
+    this.pattern=Math.imul(seed+round*31,0x9e3779b1)>>>0;
+    this.pushSite=(this.pattern>>>10)%2;
     this.style = (round-1 + Math.abs(seed)%5)%5;
   }
 
@@ -92,6 +120,10 @@ export class VillaPlan {
   }
 
   listen(m:Match,team:number) {
+    if (this.flasher>=0 && !this.pop) {
+      const flash=m.nades.find(n=>n.owner===this.flasher && n.kind==='flash');
+      if (flash) this.pop=flash.born+1.55;
+    }
     if (m.bomb.state!=='planted' || m.side(team)!==0) return;
     for (const n of m.heard) if (n.kind==='other' && dist2d(n.pos,m.bomb.pos)<2 &&
       [...m.clients.values()].some(c=>c.p.team===team && c.p.alive && dist2d(n.pos,c.p.pos)<n.r))
@@ -137,7 +169,11 @@ export class VillaPlan {
   }
 
   defend(m:Match,bots:Client[],intel:Map<number,Intel>,set:(c:Client,o:Order)=>void) {
-    if (!this.roles.size) bots.forEach((c,i)=>this.roles.set(c.p.id,i));
+    const offset=this.pattern%Math.max(1,bots.length);
+    for(let i=0;i<bots.length;i++){
+      const id=bots[(i+offset)%bots.length].p.id;
+      if (!this.roles.has(id)) this.roles.set(id,this.roles.size);
+    }
     const {courts}=this.play, pressure=[0,0];
     for (const entry of intel.values()) {
       if (m.time-entry.t>4) continue;
@@ -150,25 +186,98 @@ export class VillaPlan {
     if (pressure[hot]>=1 && pressure[hot]-pressure[1-hot]>=0.65) {
       this.rotated=hot; this.rotateUntil=m.time+5;
     } else if (m.time>this.rotateUntil) this.rotated=-1;
-    const base=bots.length<=3 ? [0,1,2,0,1] : this.style===2 ? [0,1,2,2,1] : this.style===3 ? [0,1,0,2,2] : [0,1,2,0,1];
-    const counts=[0,0,0], defenders=bots.slice().sort((a,b)=>(this.roles.get(a.p.id)??0)-(this.roles.get(b.p.id)??0));
+    if (this.play !== AZULEJO) {
+      const base=bots.length<=3 ? [0,1,2,0,1] : this.style===2 ? [0,1,2,2,1] : this.style===3 ? [0,1,0,2,2] : [0,1,2,0,1];
+      const counts=[0,0,0], defenders=bots.slice().sort((a,b)=>(this.roles.get(a.p.id)??0)-(this.roles.get(b.p.id)??0));
+      for (const c of defenders) {
+        const role=this.roles.get(c.p.id)??4;
+        let k=base[role%5];
+        if (this.rotated>=0 && (k===2 || (role>2 && pressure[this.rotated]>=2.5)) && counts[this.rotated]<3) k=this.rotated;
+        if (k!==2 && counts[k]>=3) k=2;
+        const j=counts[k]++;
+        if (k===2) {
+          const pos = this.play.mid[j%this.play.mid.length];
+          set(c,{kind:'segurar',key:'arc'+j,to:pos,look:this.play.midLook});
+          continue;
+        }
+        const s=courts[k], phase=m.phase==='live'?Math.floor((m.time-m.liveAt)/14):0;
+        const index=j===2 ? 5 : j===0 ? ((this.style+phase)%2?0:4) : ((this.style+phase)%2?1:3);
+        const support=pressure[k]>0.8 && j===1 && dist2d(c.p.pos,s.entry)<24;
+        const util=support ? (c.p.nades.inc ? {fire:s.entry} : {smoke:s.entry}) : {};
+        set(c,{kind:'segurar',key:'guard'+k+'-'+index+'-'+support,to:s.hold[index],
+          look:[...(j===1?[s.short,s.entry]:[s.entry,s.short]),...(s.third?[s.third]:[])],site:k,...util});
+      }
+      return;
+    }
+    // Só o apoio roda antes do plant. A primeira dupla continua protegendo os pontos.
+    const base = bots.length <= 3 || this.style < 3 ? [0,1,2,0,1] :
+      this.style === 3 ? [0,1,2,2,1] : [0,1,2,0,2];
+    const counts = [0,0,0];
+    const elapsed = m.phase === 'live' ? m.time - m.liveAt : 0;
+    const defenders = [...bots].sort((a,b)=>this.roles.get(a.p.id)!-this.roles.get(b.p.id)!);
+    let point: Client | undefined;
     for (const c of defenders) {
-      const role=this.roles.get(c.p.id)??4;
-      let k=base[role%5];
-      if (this.rotated>=0 && (k===2 || (role>2 && pressure[this.rotated]>=2.5)) && counts[this.rotated]<3) k=this.rotated;
-      if (k!==2 && counts[k]>=3) k=2;
-      const j=counts[k]++;
+      const role = this.roles.get(c.p.id)!;
+      let k = base[role%5];
+      if (this.rotated>=0 && role>=2 && (k===2 || pressure[this.rotated]>=2.5) && counts[this.rotated]<3)
+        k=this.rotated;
+      if (counts[k]>=3) k=2;
+      const j = counts[k]++;
+      const variant = (this.pattern + role*7 + k*3) >>> 0;
       if (k===2) {
-        const pos = this.play.mid[j%this.play.mid.length];
-        set(c,{kind:'segurar',key:'arc'+j,to:pos,look:this.play.midLook});
+        const index=(this.pattern+j)%middle.length;
+        const to=middle[index];
+        const utility = j===0 && this.style===4 && elapsed<12 ? {smoke:pt(-5,2)} : {};
+        set(c,{kind:'segurar',key:'guard-mid-'+index+'-'+!!utility.smoke,to,look:midAngles,...utility});
         continue;
       }
-      const s=courts[k], phase=m.phase==='live'?Math.floor((m.time-m.liveAt)/14):0;
-      const index=j===2 ? 5 : j===0 ? ((this.style+phase)%2?0:4) : ((this.style+phase)%2?1:3);
-      const support=pressure[k]>0.8 && j===1 && dist2d(c.p.pos,s.entry)<24;
-      const util=support ? (c.p.nades.inc ? {fire:s.entry} : {smoke:s.entry}) : {};
-      set(c,{kind:'segurar',key:'guard'+k+'-'+index+'-'+support,to:s.hold[index],
-        look:[...(j===1?[s.short,s.entry]:[s.entry,s.short]),...(s.third?[s.third]:[])],site:k,...util});
+      const s=defense[k];
+      const look=j===0 ? [...s.lane,...s.link] : [...s.link,...s.lane];
+      const period=21+variant%11;
+      // Deslocamento individual, sem trocar de canto no meio do contato.
+      if (!pressure[k] && k!==this.rotated && elapsed > (this.nextMove.get(c.p.id) ?? period)) {
+        this.shift.set(c.p.id, 1+(this.shift.get(c.p.id)??0));
+        this.nextMove.set(c.p.id, elapsed+period+variant%5);
+      }
+      const index=((variant>>>4)+(this.shift.get(c.p.id)??0))%4;
+      const to=j===0?s.long[index]:j===1?s.cross[index]:s.spare;
+      const paired=this.style===1 && k===this.pushSite && (bots.length>=5 || k===0) && j<2 && bots.length>=4;
+      const key='guard-'+k+'-'+j+'-'+index;
+      // Espere uma flash de verdade antes de sair. A dupla volta se houver muita pressão.
+      if (paired && j===0) point=c;
+      if (paired && point && elapsed<14 && pressure[k]<1.5 && (!this.pop || m.time<=this.pop+(j?0.65:0))) {
+        if (j===0) {
+          set(c,{kind:'segurar',key:key+'-ready',to:s.ready,look,site:k});
+          continue;
+        }
+        const ready=dist2d(point.p.pos,s.ready)<2.5 && point.p.hp>55 && !this.pop;
+        this.flasher=c.p.id;
+        set(c,{kind:'segurar',key:key+'-flash-'+ready,to:s.trail,look,site:k,flash:ready?s.flash:undefined,priority:'flash'});
+        continue;
+      }
+      if (paired && this.pop && m.time>this.pop+(j?0.65:0) && m.time<this.pop+3.8 &&
+          pressure[k]<1.5 && c.p.hp>55 && !m.fires.some(f=>dist2d(f.pos,s.swing)<f.r+1)) {
+        set(c,{kind:'segurar',key:key+'-pair',to:j?s.follow:s.swing,look:s.lane,check:s.lane,site:k});
+        continue;
+      }
+      const opening=elapsed<11 && (this.style!==2 || k!==this.pushSite);
+      const contact=pressure[k]>=0.45 && elapsed>8;
+      const utility:Partial<Order>={};
+      if (j===0 && !paired && (opening || contact)) {
+        const fireFirst=(variant%3)!==0;
+        utility.priority=fireFirst?'inc':'smoke';
+        if (fireFirst && c.p.nades.inc) utility.fire=s.choke;
+        else if (c.p.nades.smoke && !m.fires.some(f=>dist2d(f.pos,s.choke)<5)) utility.smoke=s.choke;
+        else if (contact && c.p.nades.he) utility.frag=s.choke;
+      } else if (j===1 && !paired && (contact || (opening && this.style===2))) {
+        const frag=contact || k===this.pushSite;
+        utility.priority=frag?'he':'smoke';
+        if (frag && c.p.nades.he) utility.frag=s.choke;
+        else if (c.p.nades.smoke) utility.smoke=s.connection;
+      }
+      if (j===1 && !paired && !utility.priority && this.style===0) utility.priority='he';
+      const action=utility.fire?'fire':utility.frag?'frag':utility.smoke?'smoke':'wait-'+(utility.priority??'hold');
+      set(c,{kind:'segurar',key:key+'-'+action,to,look,check:look,site:k,...utility});
     }
   }
 }

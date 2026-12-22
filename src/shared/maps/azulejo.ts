@@ -51,12 +51,25 @@ export function azulejo(day: Theme): GameMap {
     b.block(x,0.4,z,1.18,0.8,1.18,tile);
     b.block(x,h-0.28,z,1.6,0.3,1.6,marble);
   }
+  // Aduelas com a face inferior inclinada. A colisão acompanha a curva do vão.
+  function arch(x:number,z:number,r:number,top:number,rise:number,depth:number,alongZ=false) {
+    const y=(a:number)=>top-0.34-rise*(1-Math.sin(a));
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/12, c=(i+1)*Math.PI/12;
+      const l=-r*Math.cos(a), h=-r*Math.cos(c);
+      const opts={...stone,tint:i===5||i===6?0xfff5df:i%2?0xead3b2:0xf6e3c6};
+      const s=alongZ?b.box(x-depth/2,0,z+l,x+depth/2,top,z+h,opts)
+        :b.box(x+l,0,z-depth/2,x+h,top,z+depth/2,opts);
+      for(const v of s.verts) if(v.y===0) v.y=y((alongZ?v.z-z:v.x-x)<(l+h)/2?a:c);
+    }
+  }
   function stack(x:number,z:number) {
     b.crate(x,0,z,1.65,0.04); b.crate(x,1.65,z,1.27,-0.13);
     b.barrel(x+1.25,z,0x525f43);
   }
   // Aqueduto de dois andares. Os arcos de baixo são transitáveis.
   for(const x of [-9,-3,3,9]) pier(x,0,4.4);
+  for(const x of [-6,0,6]) arch(x,0,2.42,4.4,1.52,1.14);
   b.block(0,4.4,0,20,0.65,1.8,stone);
   for(let x=-9;x<=9;x+=3) b.block(x,5.05,0,0.64,1.85,1.4,stone);
   b.block(0,6.9,0,20,0.81,1.7,tile);
@@ -85,25 +98,38 @@ export function azulejo(day: Theme): GameMap {
   b.cyl(38,7,-17,3,1.35,{mat:'roof',sides:16,r1:2.5});
   b.cyl(38,8.35,-17,2.5,1.4,{mat:'roof',sides:16,r1:0.38});
   b.cyl(38,9.75,-17,0.13,1.2,{mat:'metal'});
-  b.block(27,0,-12,3.6,2.4,4.6,stone);
-  b.block(27,2.4,-12,3.9,0.32,4.9,marble);
-  b.block(27,0.38,-12,3.64,0.93,4.64,tile);
+  // Coreto octogonal e portão de cantaria.
+  const oct={sides:8,rot:Math.PI/8};
+  b.cyl(27,0,-12,2.1,0.38,{...marble,...oct});
+  b.cyl(27,0.38,-12,1.95,0.93,{...tile,...oct});
+  b.cyl(27,1.31,-12,1.95,1.09,{...stone,...oct,r1:1.84});
+  b.cyl(27,2.4,-12,2.1,0.32,{...marble,...oct});
+  arch(32,0,4,5.8,2.25,1.22);
+  b.block(32,5.8,0,8.4,0.31,1.5,tile);
   stack(24,-17); stack(38,-5);
   b.crate(33,0,-8,1.32); b.crate(34.5,0,-8,1.32);
   b.block(25,0,-2,6,1.25,1,marble);
-  b.block(30.35,0,3,4.7,2.35,1.3,stone);
+  b.block(30.35,0,3,4.7,2.35,1.3,{...stone,rot:0.19,taper:0.13});
   b.block(34,0,7,4,2.35,1.3,tile);
   // B: chafariz, galeria coberta, pilares e bancos de pedra.
   b.cyl(-33,0,-23,2.15,0.72,marble);
   b.cyl(-33,0.72,-23,0.55,1.65,tile);
   b.prop('fountain',-33,0.72,-23);
-  for(const z of [-30,-24,-18]) pier(-37,z,4.1);
+  // Arcada das Termas com contrafortes grossos e duas janelas de tiro.
+  for(const z of [-31,-24,-17]){
+    b.cyl(-38.5,0,z,1.58,0.38,{...marble,...oct});
+    b.cyl(-38.5,0.38,z,1.46,1.02,{...tile,...oct});
+    b.cyl(-38.5,1.4,z,1.46,2.7,{...stone,...oct,r1:1.32});
+  }
+  for(const z of [-27.5,-20.5]) arch(-38.5,z,2.32,4.1,1.28,2.1,true);
+  arch(-34,-14,4,5.65,2.28,1.1);
+  b.block(-34,5.65,-14,8.3,0.38,1.35,tile);
   b.box(-42,4.1,-32,-36,4.55,-14,{mat:'wood'});
   for(let z=-31;z<-14;z+=2) b.block(-39,4.55,z,6,0.26,0.24,{mat:'wood'});
   b.block(-26,0,-22,2.4,2.6,5,tile);
   stack(-35,-29); stack(-21,-18);
-  b.block(-39,0,-20,4,1.1,1,marble);
-  b.block(-32.55,0,-10,5.1,2.1,1.2,stone);
+  b.cyl(-41,0,-20.5,0.94,1.07,{...tile,...oct,r1:0.72});
+  b.block(-32.55,0,-10,5.1,2.1,1.2,{...stone,rot:-0.18,taper:0.1});
   b.block(-35.9,0,-6,4.2,2.1,1.2,tile);
   b.box(-18,3.2,-12,-12,6,-6,{mat:'plaster',tint:0xf0c580});
   // Ruas de acesso e proteção das bases.

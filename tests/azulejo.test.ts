@@ -8,6 +8,7 @@ import { Match } from '../src/shared/match.ts';
 import { Bot } from '../src/shared/bot.ts';
 import { v3, dist } from '../src/shared/math.ts';
 import { slim, unslim } from '../src/shared/protocol.ts';
+import { DT } from '../src/shared/constants.ts';
 import { VillaPlan } from '../src/shared/villaPlan.ts';
 import type { Order } from '../src/shared/squad.ts';
 
@@ -82,4 +83,41 @@ test('rajada agendada antes da smoke só causa dano com passagem livre', () => {
   m.smokes.length = 0;
   server.fire(ct, shot, m.time);
   assert.ok(tr.p.hp < 100);
+});
+
+test('defesa varia postos com visão livre e só abre em dupla após a flash', () => {
+  const m = new Match({ map, mode: 'bomba', seed: 1 });
+  const team = Array.from({ length: 5 }, (_, i) => m.addPlayer(String(i), 1));
+  m.addPlayer('tr', 0);
+  m.phase = 'live';
+  const positions = new Set<string>(), jobs = new Set<string>();
+  for (let seed = 0; seed < 50; seed++) {
+    m.tickN = Math.round((m.liveAt + 6)/DT);
+    const plan = new VillaPlan(1, seed);
+    const orders = new Map<number,Order>();
+    const update = () => plan.defend(m,team,new Map(),(c,o)=>orders.set(c.p.id,o));
+    update();
+    for (const c of team) {
+      const o = orders.get(c.p.id)!;
+      const eye = { ...o.to, y: 1.57 }, center = { ...o.to, y: 0.94 };
+      assert.ok(!m.world.sweep(center,center,0.42,0.9,0.42).startSolid, JSON.stringify(o.to));
+      assert.ok(o.look?.some(p=>m.world.clear(eye,{...p,y:p.y+1.5})), o.key);
+      positions.add(JSON.stringify(o.to));
+      if (o.priority) jobs.add(o.priority);
+      c.p.pos = { ...o.to };
+    }
+    update();
+    const support = team.find(c=>orders.get(c.p.id)?.priority==='flash');
+    if (!support) continue;
+    assert.ok(orders.get(support.p.id)?.flash);
+    assert.ok(![...orders.values()].some(o=>o.key.endsWith('-pair')));
+    m.nades = [{ id: 901, owner: support.p.id, kind: 'flash', born: m.time, next: 0, rest: false, vel: v3(), pos: v3() }];
+    plan.listen(m,1);
+    m.nades = [];
+    m.tickN += Math.round(2.4/DT);
+    update();
+    assert.equal([...orders.values()].filter(o=>o.key.endsWith('-pair')).length,2);
+  }
+  assert.ok(positions.size >= 18);
+  assert.deepEqual(jobs,new Set(['inc','smoke','flash','he']));
 });

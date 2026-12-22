@@ -84,7 +84,7 @@ export class Tactics {
 
 export type OrderKind = 'ir' | 'segurar' | 'juntar' | 'plantar' | 'desarmar' | 'pegar' | 'cacar' | 'salvar';
 /** Tarefa de um bot. `key` muda quando a tarefa muda. */
-export interface Order { kind: OrderKind; key: string; to: Vec3; via?: number[]; look?: Vec3[]; site?: number; quiet?: boolean; /** Ângulos a conferir na entrada. */ check?: Vec3[]; /** Alvo e tipo da granada de abertura. */ smoke?: Vec3; flash?: Vec3; fire?: Vec3 }
+export interface Order { kind: OrderKind; key: string; to: Vec3; via?: number[]; look?: Vec3[]; site?: number; quiet?: boolean; /** Ângulos a conferir na entrada. */ check?: Vec3[]; /** Alvo e tipo da granada de abertura. */ smoke?: Vec3; flash?: Vec3; fire?: Vec3; frag?: Vec3; priority?: 'inc'|'smoke'|'flash'|'he' }
 export interface Intel { pos: Vec3; t: number; seen: boolean; bomb?: boolean }
 export type Buy = 'eco' | 'forca' | 'cheia' | 'pistola';
 

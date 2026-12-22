@@ -90,7 +90,7 @@ test('Bomba 5v5 mantém o convidado com o anfitrião, preserva o quinteto e entr
   const enemy = () => [...m.clients.values()].filter(c=>c.p.team!==h.me.team).map(c=>c.p.name);
   const lineup = enemy();
   assert.equal(new Set(lineup).size,5);
-  assert.ok(['apEX','Aleksib','torzsi','frozen','FalleN'].includes(lineup[0]));
+  assert.ok(['apEX','Aleksib','frozen','FalleN'].includes(lineup[0]));
   h.join('Bia',l.a);
   const guest = [...m.clients.values()].find(c=>c.p.name==='Bia')!;
   assert.equal(guest.p.team,h.me.team);

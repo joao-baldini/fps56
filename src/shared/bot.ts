@@ -52,7 +52,7 @@ export class Bot implements Brain {
   // percepção
   private dodgeFlash = -1; private turnAt = Infinity;
   private escapeUntil = 0; private escape = v3(); private jumpBlind = false;
-  private seen = 0; private lost = 9; private known: Vec3 | null = null; private knownAt = -99; private track: Vec3[] = []; private foeId = -1; private aimHead = true; private hurtFrom: Vec3 | null = null; private hurtAt = -99; private wary = 0;
+  private reactionDelay=0; private seen = 0; private lost = 9; private known: Vec3 | null = null; private knownAt = -99; private track: Vec3[] = []; private foeId = -1; private aimHead = true; private hurtFrom: Vec3 | null = null; private hurtAt = -99; private wary = 0;
   private ex = 0; private ey = 0; private tx = 0; private ty = 0; private errAt = 0;
   // deslocamento
   private path: Vec3[] = []; private pi = 0; private goal: Vec3 | null = null; private key = ''; private repathAt = 0; private stuckPos = v3(); private stuckAt = 0; private jumpAt = -9; private dodge = 0; private dodgeAt = -9;
@@ -83,6 +83,13 @@ export class Bot implements Brain {
   private shop(m: Match, c: Client): void {
     this.bought = true; if (m.free || m.mode.ladder) return;
     const p = c.p, q = this.squad, atk = m.side(p.team) === 0, buy = (i: string) => m.buy(c, i), kit = () => { if (m.mode.bomb && !atk) buy('kit'); }, nades = (keep: number) => { for (const n of ['smoke', 'flash', atk ? 'molotov' : 'inc', 'he']) if (p.money > keep + 600 && this.r() < this.sk.nade + 0.25) buy(n); };
+    if (!atk && m.map.id==='azulejo') {
+      const item=q.orders.get(p.id)?.priority;
+      // Reserve o rifle no armado. Evite deixar dois defensores sem colete no pistol.
+      const reserve=q.buy==='cheia'?3550:q.buy==='eco'?1800:0;
+      if (item && !p.nades[item] && (p.guns[0] || p.money>=reserve+500) &&
+          (q.buy!=='pistola' || item!=='he')) buy(item);
+    }
     if (atk && tuned(m.map)) {
       const role = [...m.clients.values()].filter(x=>x.brain && x.p.team===p.team && !x.p.bomb).indexOf(c);
       const item = ['smoke','molotov','flash','smoke'][role];
@@ -134,7 +141,8 @@ export class Bot implements Brain {
     this.path = path ?? nav.path(p.pos, to, cost) ?? []; this.pi = 1; this.goal = to; this.key = key; this.repathAt = m.time + 5; this.stuckAt = m.time; this.stuckPos = clone(p.pos);
   }
   /** Segue para a tarefa; recalcula quando ela muda. Devolve true ao chegar. */
-  private travel(o: Order): boolean { if (this.key !== o.key || (this.pi>=this.path.length && dist2d(this.p.pos,o.to)>2.8 && this.t>this.repathAt) || (this.goal && dist2d(this.goal, o.to) > 1.5)) { this.go(o.to, o.key, o.via); this.holdUntil = 0; }
+  private travel(o: Order): boolean { if (this.key !== o.key && o.key.startsWith('guard-')) { this.lookAt=null; this.lookNext=0; }
+    if (this.key !== o.key || (this.pi>=this.path.length && dist2d(this.p.pos,o.to)>2.8 && this.t>this.repathAt) || (this.goal && dist2d(this.goal, o.to) > 1.5)) { this.go(o.to, o.key, o.via); this.holdUntil = 0; }
     if (this.pi >= this.path.length) return true; const p = this.p.pos, d = dist2d(p, o.to); if (d > 2.4 || Math.abs(p.y - o.to.y) > 1) return false;
     // lugar já ocupado por um companheiro: fica ao lado
     for (const c of this.m.clients.values()) if (c !== this.c && c.p.alive && c.p.team === this.p.team && dist2d(c.p.pos, o.to) < (o.kind === 'juntar' ? 2 : 0.9)) { if (o.kind === 'plantar' || o.kind === 'pegar' || o.kind === 'desarmar') return false; this.pi = this.path.length; return true; } return false;
@@ -175,7 +183,9 @@ export class Bot implements Brain {
 
   /** Começa a calcular um arremesso; o cálculo é diluído, um ângulo por tick, com o bot parado. */
   private nade(kinds: NadeId[], at: Vec3, tag: string, hold = false): boolean {
-    if (this.used.has(tag)) return false; const kind = kinds.find((k) => this.p.nades[k] > 0), d = dist2d(at, this.p.pos); if (!kind || d < 7 || d > 36) return false;
+    if (this.used.has(tag)) return false; const kind = kinds.find((k) => this.p.nades[k] > 0), d = dist2d(at, this.p.pos); if (!kind || d < (kind==='smoke'?5:7) || d > 36) return false;
+    if ((kind==='inc'||kind==='he'||kind==='molotov') && [...this.m.clients.values()].some(c=>
+      c.p.team===this.p.team && c.p.alive && dist2d(c.p.pos,at)<5.5)) return false;
     this.used.add(tag); this.calc = { kind, to: at, tag, hold, from: clone(this.p.pos), deg: -30, best: 0, d: 3.2 }; return true;
   }
   private compute(): void {
@@ -193,7 +203,22 @@ export class Bot implements Brain {
   private utility(o?: Order): void {
     const { t, sk } = this; if (t < this.nadeAt || this.p.reloadEnd || this.calc) return; const wait = o?.kind === 'juntar';
     if (!wait && this.ready.length) { const k = this.ready.shift()!; if (this.p.nades[k.kind] > 0 && dist2d(k.from, this.p.pos) < 1.5) { this.throwing = { ...k, until: t + 3 }; return; } }
-    this.nadeAt = t + 0.5; if (o?.key.startsWith('villa') && dist2d(this.p.pos,o.to)>2.5) return; if (o && (o.kind !== 'juntar' || this.pi >= this.path.length)) { const at = [[['smoke'], o.smoke], [['flash'], o.flash], [['molotov', 'inc'], o.fire]] as [NadeId[], Vec3 | undefined][]; for (const [k, q] of at) if (q && this.nade(k, q, `${this.m.round}${k[0]}${wait ? '' : o.key}`, wait)) return; }
+    this.nadeAt = t + 0.5;
+    if (o?.key.startsWith('guard-')) {
+      if (dist2d(this.p.pos,o.to)>1.45 || this.see || this.lost<0.65) return;
+      const job = o.fire ? ['inc',o.fire] as const : o.frag ? ['he',o.frag] as const :
+        o.flash ? ['flash',o.flash] as const : o.smoke ? ['smoke',o.smoke] as const : null;
+      if (job) {
+        const elapsed=t-this.m.liveAt;
+        // Depois do primeiro bloqueio, guarde a segunda granada para o contato.
+        if (elapsed<14 && [...this.used].some(tag=>tag.startsWith('defense-'))) return;
+        if (job[0]==='he' && elapsed<8) return;
+        if (job[0]==='smoke' && this.m.fires.some(f=>dist2d(f.pos,job[1])<5)) return;
+        this.nade([job[0]],job[1], 'defense-'+job[0]);
+      }
+      return;
+    }
+    if (o?.key.startsWith('villa') && dist2d(this.p.pos,o.to)>2.5) return; if (o && (o.kind !== 'juntar' || this.pi >= this.path.length)) { const at = [[['smoke'], o.smoke], [['flash'], o.flash], [['molotov', 'inc'], o.fire]] as [NadeId[], Vec3 | undefined][]; for (const [k, q] of at) if (q && this.nade(k, q, `${this.m.round}${k[0]}${wait ? '' : o.key}`, wait)) return; }
     if (wait || o?.key.startsWith('villa') || this.r() > sk.nade * 0.5) return;
     if (this.known && t - this.knownAt < 3 && !this.m.world.clear(this.eye, head(this.known)) && dist2d(this.known, this.p.pos) < 26) this.nade(['he', this.p.nades.molotov ? 'molotov' : 'inc', 'flash'], clone(this.known), `${this.m.round}o${Math.floor(t / 5)}`);
   }
@@ -201,7 +226,7 @@ export class Bot implements Brain {
   // -------------------------------------------------- condições da árvore
   Cego(): boolean { return this.c.blindUntil > this.t; }
   DesarmeNoFim(): boolean { const a = this.m.act; return !!a && a.type === 'defuse' && a.pid === this.p.id && (a.end - this.t < 1.3 || this.m.bomb.end - this.t < (this.p.kit ? 5.6 : 10.6) + 1); }
-  Alvo(): boolean { return !!this.see && this.seen > this.sk.react * (dist(this.eye, this.see.point) > 25 ? 1.25 : 1) * (this.wary > this.t ? 0.93 : 1); }
+  Alvo(): boolean { return !!this.see && this.seen > this.reactionDelay + this.sk.react * (dist(this.eye, this.see.point) > 25 ? 1.25 : 1) * (this.wary > this.t ? 0.93 : 1); }
   TemArremesso(): boolean { return !!this.throwing || (!!this.calc && !this.calc.hold); }
   PerdeuAgora(): boolean { return !!this.see || (!!this.known && this.lost < 1.1 && this.t - this.knownAt < 1.4 && this.w.cls !== 'knife'); }
   /** Pouca vida, pente vazio ou acabou de apanhar sem ver de onde. */
@@ -249,11 +274,15 @@ export class Bot implements Brain {
       const lateral = dirFrom(this.yaw-Math.PI/2,0);
       const room = (sign:number) => {
         const base=head(p.pos,0.83), end=mad(base,lateral,1.6*sign);
-        if (m.world.ground(end,1.6).fraction===1) return 0;
-        return m.world.sweep(base,end,0.36,0.75,0.36).fraction;
+        if (m.world.ground(end,1.6).fraction===1 || m.fires.some(f=>dist2d(end,f.pos)<f.r+0.6)) return 0;
+        const free=m.world.sweep(base,end,0.36,0.75,0.36).fraction;
+        // Entre rajadas, prefira a lateral que quebra a linha de tiro.
+        if (free>0.85 && this.order()?.key.startsWith('guard-') &&
+            !m.world.clear(head(end,0.65),see.point)) return free+1;
+        return free;
       };
       const left=room(-1), right=room(1);
-      this.strafe = Math.abs(right-left)>0.25 ? (right>left?1:-1) : this.r()<0.7 ? -this.strafe : this.strafe;
+      this.strafe = !left && !right ? 0 : !this.strafe || Math.abs(right-left)>0.25 ? (right>left?1:-1) : this.r()<0.7 ? -this.strafe : this.strafe;
       this.crouchFight = d > 9 && w.auto && this.r() < 0.22;
     }
     const f = dirFrom(this.yaw, 0), side = v3(-f.z * this.strafe, 0, f.x * this.strafe);
@@ -294,8 +323,29 @@ export class Bot implements Brain {
   Ocupar(): State {
     const { p, t, w } = this, o = this.order()!; this.utility(o); if (this.TemArremesso()) return OK;
     if (!this.travel(o)) { const near = dist2d(p.pos, o.to) < 16; if (o.quiet && near && this.m.phase === 'live' && this.r() < 1.1 * this.sk.mind) this.b |= Btn.WALK; this.b |= this.follow(); this.gaze(o); this.run(o); return OK; }
-    this.b |= this.brake(); if (this.calc) this.compute(); if (t > this.lookNext) { this.lookNext = t + 1.1 + this.r() * 1.8; const l = (o.look ?? []).filter((q) => this.m.world.clear(this.eye, head(q))); this.lookK++; this.lookAt = l.length ? head(l[this.r() < 0.65 ? 0 : this.lookK % l.length]) : null; if (!this.lookAt && o.look?.[0]) this.lookAt = this.toward(o.look[0]); this.crouchFight = this.r() < 0.25; }
-    const k = this.known && t - this.knownAt < 5 ? (this.m.world.clear(this.eye, head(this.known)) ? head(this.known) : this.toward(this.known)) : this.lookAt; if (k) this.want ??= anglesTo(this.eye, k); this.speed = 0.7;
+    this.b |= this.brake(); if (this.calc) this.compute();
+    if (o.key.startsWith('guard-')) {
+      // Só mantenha pixels visíveis a partir dos olhos atuais, inclusive após um strafe.
+      const visible=(q:Vec3)=>dist2d(q,p.pos)>1.6 && this.m.world.clear(this.eye,q);
+      if (t>=this.lookNext || !this.lookAt || !visible(this.lookAt)) {
+        const angles=(o.look??[]).map(q=>head(q)).filter(visible);
+        this.lookNext=t+1.25+this.r()*2;
+        this.lookAt=angles.length ? angles[this.r()<0.7?0:Math.floor(this.r()*angles.length)] : null;
+        if (!this.lookAt) {
+          const bearing=anglesTo(this.eye,head(o.look![0])).yaw;
+          let score=-1;
+          for (const off of [0,0.35,-0.35,0.7,-0.7,1.2,-1.2,1.7,-1.7,2.5,-2.5,Math.PI]) {
+            const d=dirFrom(bearing+off,0);
+            const reach=this.m.world.sweep(this.eye,mad(this.eye,d,14),0.08,0.08,0.08).fraction*14;
+            if (reach-2*Math.abs(off)>score) {
+              score=reach-2*Math.abs(off); this.lookAt=mad(this.eye,d,reach*0.94);
+            }
+          }
+        }
+        this.crouchFight=false;
+      }
+    } else if (t > this.lookNext) { this.lookNext = t + 1.1 + this.r() * 1.8; const l = (o.look ?? []).filter((q) => this.m.world.clear(this.eye, head(q))); this.lookK++; this.lookAt = l.length ? head(l[this.r() < 0.65 ? 0 : this.lookK % l.length]) : null; if (!this.lookAt && o.look?.[0]) this.lookAt = this.toward(o.look[0]); this.crouchFight = this.r() < 0.25; }
+    const k = this.known && t - this.knownAt < 5 && (!o.key.startsWith('guard-') || this.m.world.clear(this.eye,head(this.known))) ? (this.m.world.clear(this.eye, head(this.known)) ? head(this.known) : this.toward(this.known)) : this.lookAt; if (k) this.want ??= anglesTo(this.eye, k); this.speed = 0.7;
     if ((o.kind === 'segurar' || o.kind === 'ir') && !this.calc && !this.ready.length && !o.key.startsWith('cais') && !o.key.startsWith('villa') && !this.crouchFight && !p.zoom) {
       if (t>this.peekAt+1.1) {
         this.peekAt=t+0.65+this.r()*2.4;
@@ -305,7 +355,7 @@ export class Bot implements Brain {
       const cycle=t-this.peekAt;
       const sign=cycle<0?0:cycle<this.peekLength?this.peekDir:cycle>0.55 && cycle<0.55+this.peekLength?-this.peekDir:0;
       const f = dirFrom(this.yaw,0), next = v3(p.pos.x-f.z*sign, p.pos.y+0.5,p.pos.z+f.x*sign);
-      if (sign && dist2d(next,o.to)<2 && this.m.world.clear(v3(p.pos.x,next.y,p.pos.z),next) && this.m.world.ground(next,1).fraction<1)
+      if (sign && !this.m.fires.some(f=>dist2d(f.pos,next)<f.r+0.5) && dist2d(next,o.to)<2 && this.m.world.clear(v3(p.pos.x,next.y,p.pos.z),next) && this.m.world.ground(next,1).fraction<1)
         this.b = (sign>0 ? Btn.RIGHT : Btn.LEFT) | Btn.WALK;
       if (this.want && (!this.known || t-this.knownAt>5)) this.want.yaw += 0.048*Math.sin(2*t+p.id);
     }
@@ -372,7 +422,7 @@ export class Bot implements Brain {
       return cmd;
     }
     this.listen(); const see = (this.see = this.look());
-    if (see) { if (this.seen === 0 || this.foeId !== see.foe.p.id) { this.aimHead = this.r() < sk.head; this.track = []; if (this.foeId !== see.foe.p.id) this.seen = 0; } this.foeId = see.foe.p.id; this.seen += DT; this.lost = 0; this.throwing = this.calc = null; this.backTo = null; this.known = clone(see.foe.p.pos); this.knownAt = t; this.hurtFrom = null; }
+    if (see) { if (this.seen === 0 || this.foeId !== see.foe.p.id) { this.reactionDelay = sk===SKILLS.pro ? (this.r()-0.15)*0.048 : 0; this.aimHead = this.r() < sk.head; this.track = []; if (this.foeId !== see.foe.p.id) this.seen = 0; } this.foeId = see.foe.p.id; this.seen += DT; this.lost = 0; this.throwing = this.calc = null; this.backTo = null; this.known = clone(see.foe.p.pos); this.knownAt = t; this.hurtFrom = null; }
     else { this.lost += DT; if (this.lost > 0.12 || m.smokes.length) { this.seen = 0; this.track = []; } }
     if (this.known && t - this.knownAt < 4) this.wary = t + 1;
     if (this.hurtFrom) { if (t - this.hurtAt < 0.7) { this.known = this.hurtFrom; this.knownAt = t; this.want = anglesTo(this.eye, head(this.hurtFrom, 1.4)); } else this.hurtFrom = null; }
