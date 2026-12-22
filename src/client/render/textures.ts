@@ -51,6 +51,19 @@ const DEFS: Record<MatId, [string, number, (g: G, r: () => number) => void]> = {
   panel: ['#f2f4f5', 2, (g, r) => { blot(g, r, 20, '#dfe4e7', 0.2); lines(g, 2, '#bcc4c9'); }],
   rubber: ['#d6dade', 2, (g, r) => { specks(g, r, 2200, ['#c2c8cd', '#eaedef'], 2); lines(g, 2, '#b3bbc1'); }],
   water: ['#7fcbd6', 4, (g, r) => blot(g, r, 60, '#b5e7ea', 0.2)],
+  // paralelepípedo assentado em fiadas, com as quinas gastas
+  cobble: ['#8f8474', 2.6, (g, r) => {
+    const c = ['#c3b8a4', '#b5a993', '#cdc3b0', '#a99d88', '#bcae98'], h = N / 12;
+    for (let y = 0; y < 12; y++) { let x = -(y % 2) * 26; while (x < N) { const w = 38 + ((x * 7 + y * 31) % 23); g.fillStyle = c[Math.floor(r() * 5)]; g.beginPath(); g.roundRect(x + 2, y * h + 2, w - 4, h - 4, 9); g.fill(); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x + 8, y * h + 4, w - 16, 4); g.fillStyle = 'rgba(0,0,0,.13)'; g.fillRect(x + 8, y * h + h - 8, w - 16, 4); x += w; } }
+    blot(g, r, 14, '#6d6353', 0.07);
+  }],
+  // reboco antigo: manchas largas e tijolo aparecendo em poucos lugares
+  stucco: ['#f2e6d0', 5, (g, r) => {
+    blot(g, r, 46, '#d2bd98', 0.13); blot(g, r, 26, '#fffaf0', 0.22);
+    for (const [x, y, w] of [[96, 420, 3], [360, 150, 2]]) for (let j = 0; j < 4; j++) for (let i = 0; i < w + (j % 2); i++) { g.fillStyle = ['#c08a68', '#b57d5c', '#c99775'][(i + j) % 3]; g.globalAlpha = 0.75; g.fillRect(x + i * 38 - (j % 2) * 19, y + j * 17, 34, 13); }
+    g.globalAlpha = 1; cracks(g, r, 6, '#a58e6a');
+  }],
+  dirt: ['#a8987a', 6, (g, r) => { blot(g, r, 60, '#8d7d60', 0.12); blot(g, r, 34, '#8ea05c', 0.12); specks(g, r, 2600, ['#7d6d52', '#c4b596', '#8a9a58'], 3); }],
   glow: ['#ffffff', 1, () => {}],
 };
 

@@ -7,7 +7,7 @@ import { armorSplit, bulletDamage, traceBullet, joints, type Part, type Pose } f
 import { World } from './world.ts';
 import { newMove } from './move.ts';
 import { stepNade, throwNade, type Box, type NadeBody } from './nades.ts';
-import type { GameMap, Spawn } from './maps/builder.ts';
+import { tuned, type GameMap, type Spawn } from './maps/builder.ts';
 import { TRAIN, targetSpot, type TrainOpts } from './train.ts';
 import { MODES, type ModeDef, type ModeId } from './modes.ts';
 import {
@@ -142,7 +142,7 @@ export class Match {
     this.mode = MODES[o.mode];
     this.target = o.target ?? this.mode.target; this.slots = o.slots ?? [Math.ceil(this.mode.size / 2), Math.floor(this.mode.size / 2)];
     this.free = !this.mode.ladder && !(this.mode.rounds && o.economy);
-    this.planSeed = ['cais','azulejo'].includes(o.map.id) ? (o.seed ?? 1) : 0;
+    this.planSeed = tuned(o.map) ? (o.seed ?? 1) : 0;
     this.rand = rng(o.seed ?? 1);
     this.chatter = rng((o.seed ?? 1) ^ 0x14ab);
     if (this.mode.bomb) {
@@ -281,7 +281,7 @@ export class Match {
     this.refill(p); this.place(c, this.seat(sd, c));
     p.slot = bestSlot(p); p.nade = ''; equip(p); p.bomb = false; c.bought = [];
     c.brain?.onRound?.(this, c);
-    if (this.free && c.brain && ['cais','azulejo'].includes(this.map.id)) { this.outfit(c); p.slot=bestSlot(p); equip(p); }
+    if (this.free && c.brain && tuned(this.map)) { this.outfit(c); p.slot=bestSlot(p); equip(p); }
   }
   /** Primeiro nascimento vago; com mais gente que lugares marcados, abre espaço ao lado deles. */
   private seat(sd: number, c: Client): Spawn {

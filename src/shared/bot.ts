@@ -1,4 +1,5 @@
 import { BehaviourTree, State } from 'mistreevous';
+import { tuned } from './maps/builder.ts';
 import { Btn, DT, U } from './constants.ts';
 import { type Vec3, v3, angDiff, anglesTo, clamp, clone, dirFrom, dist, dist2d, dot, len2d, mad, normalize, rng, sub, DEG } from './math.ts';
 import { joints } from './combat.ts';
@@ -72,7 +73,7 @@ export class Bot implements Brain {
     if (m.free) {
       const k = m.kit(c), pick = (all: string[]) => { const l = m.split ? all.filter((x) => sells(m.side(c.p.team), x)) : all; return l[Math.floor(this.r() * l.length)]; }, sniper = this.r() < 0.1;
       k.guns = [sniper ? pick(['awp', 'awp', 'ssg08']) : pick(['ak47', 'ak47', 'ak47', 'm4a4', 'm4a1s', 'm4a1s', 'galil', 'famas', 'aug', 'sg553', 'mp9', 'p90']), pick(['deagle', 'usp', 'glock', 'p250', 'fiveseven', 'tec9'])];
-      k.nades = (['flash', 'he', 'smoke', m.split && m.side(c.p.team) === 1 ? 'inc' : 'molotov'] as NadeId[]).filter(() => ['cais','azulejo'].includes(m.map.id) || this.r() < this.sk.nade + 0.2);
+      k.nades = (['flash', 'he', 'smoke', m.split && m.side(c.p.team) === 1 ? 'inc' : 'molotov'] as NadeId[]).filter(() => tuned(m.map) || this.r() < this.sk.nade + 0.2);
     }
   }
   onHurt(from: Vec3): void { const yaw = anglesTo(this.p.pos,from).yaw + (this.r()-0.5)*0.65;
@@ -82,7 +83,7 @@ export class Bot implements Brain {
   private shop(m: Match, c: Client): void {
     this.bought = true; if (m.free || m.mode.ladder) return;
     const p = c.p, q = this.squad, atk = m.side(p.team) === 0, buy = (i: string) => m.buy(c, i), kit = () => { if (m.mode.bomb && !atk) buy('kit'); }, nades = (keep: number) => { for (const n of ['smoke', 'flash', atk ? 'molotov' : 'inc', 'he']) if (p.money > keep + 600 && this.r() < this.sk.nade + 0.25) buy(n); };
-    if (atk && ['cais','azulejo'].includes(m.map.id)) {
+    if (atk && tuned(m.map)) {
       const role = [...m.clients.values()].filter(x=>x.brain && x.p.team===p.team && !x.p.bomb).indexOf(c);
       const item = ['smoke','molotov','flash','smoke'][role];
       if (item && !p.nades[item as NadeId]) buy(item);
@@ -324,7 +325,7 @@ export class Bot implements Brain {
 
   Plantar(): State {
     const { m, p, t } = this, o = this.order()!; if (!p.bomb) return State.FAILED; const safe = this.lost > 0.8 && t - this.hurtAt > 1;
-    if (this.travel(o) || (m.siteAt(p.pos) && (this.left() < 12 || (['cais','azulejo'].includes(m.map.id) && dist2d(p.pos,o.to)<2.5)))) { if (!safe && this.left() > 6 || !m.siteAt(p.pos)) return this.Ocupar(); return this.UsarBomba(); }
+    if (this.travel(o) || (m.siteAt(p.pos) && (this.left() < 12 || (tuned(m.map) && dist2d(p.pos,o.to)<2.5)))) { if (!safe && this.left() > 6 || !m.siteAt(p.pos)) return this.Ocupar(); return this.UsarBomba(); }
     this.utility(o); if (this.TemArremesso()) return OK; this.b |= this.follow(); this.gaze(o); this.run(o); return OK;
   }
   private left(): number { return this.m.phaseEnd - this.t; }

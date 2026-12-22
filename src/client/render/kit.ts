@@ -27,8 +27,11 @@ export class Kit {
     const n = q.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(color), N = q.attributes.normal, worn = this.edge > 1 && f === 'steel' && g instanceof THREE.ExtrudeGeometry;
     // chanfro = face que não é nem a tampa nem a lateral da silhueta
     for (let i = 0; i < n; i++) { const m = Math.max(Math.abs(N.getX(i)), Math.abs(N.getY(i)), Math.abs(N.getZ(i))), x = Math.abs(N.getX(i)), k = worn && x > 0.2 && x < 0.97 && m < 0.97 ? this.edge : 1; a.set([c.r * k, c.g * k, c.b * k], i * 3); }
-    q.setAttribute('color', new THREE.BufferAttribute(a, 3)); this.bins[f].push(q); return this;
+    q.setAttribute('color', new THREE.BufferAttribute(a, 3)); this.bins[f].push(q); this.latest = q; return this;
   }
+  private latest?: THREE.BufferGeometry;
+  /** Última peça colocada, para um ajuste fino de posição. */
+  last(): THREE.BufferGeometry { return this.latest!; }
   box(w: number, h: number, d: number, at: V3, color: number, f: Finish = 'matte', rot: V3 = [0, 0, 0]): this {
     const g = new THREE.BoxGeometry(w, h, d); g.rotateX(rot[0]).rotateY(rot[1]).rotateZ(rot[2]).translate(...at); return this.add(g, color, f);
   }

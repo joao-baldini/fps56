@@ -1,29 +1,37 @@
 import { dist2d, v3, type Vec3 } from './math.ts';
 import type { Client, Match } from './match.ts';
 import type { Intel, Order } from './squad.ts';
+import type { Court, GameMap, Play } from './maps/builder.ts';
 
 const pt = (x:number,z:number,y=0) => v3(x,y,z);
-const courts = [
+const courts: Court[] = [
   {
-    through: pt(34,24), entry: pt(34,2), short: pt(17,-8,1.7),
+    via: pt(4,12), cut: pt(24,-15), through: pt(34,24), entry: pt(34,2), short: pt(17,-8,1.7),
     line: [pt(30,10),pt(33,10),pt(31,12),pt(35,12),pt(28,14)],
     balcony: [pt(12,-9,1.7),pt(11,-11,1.7),pt(15,-9,1.7)],
     plant: pt(29.9,-9), smoke: pt(23,-21), fire: pt(38,-15), flash: pt(32,-11),
     clear: [pt(38,-8),pt(31,-16),pt(34,-5),pt(23,-13)],
     hold: [pt(37,-13),pt(25,-15),pt(34,-20),pt(23,-5),pt(39,-7),pt(22,-19)],
+    after: [pt(36,-7),pt(25,-8),pt(31,-15),pt(39,-17),pt(23,-12)],
+    recover: [pt(31,-15),pt(23,-10),pt(35,-10),pt(29,-19)],
   },
   {
-    through: pt(-39,18), entry: pt(-36,-12), short: pt(-23,-14),
+    via: pt(4,12), cut: pt(-25,-26), through: pt(-39,18), entry: pt(-36,-12), short: pt(-23,-14),
     line: [pt(-33,0),pt(-36,1),pt(-34,3),pt(-37,4),pt(-33,5)],
     balcony: [pt(-21,-9),pt(-18,-10),pt(-23,-11)],
     plant: pt(-29,-20), smoke: pt(-20,-29), fire: pt(-38,-21), flash: pt(-31,-20),
     clear: [pt(-39,-22),pt(-29,-27),pt(-35,-17),pt(-23,-24)],
     hold: [pt(-38,-21),pt(-24,-24),pt(-35,-27),pt(-28,-20),pt(-40,-17),pt(-22,-30)],
+    after: [pt(-35,-19),pt(-28,-24),pt(-39,-22),pt(-28,-15),pt(-23,-20)],
+    recover: [pt(-29,-26),pt(-24,-19),pt(-36,-26),pt(-31,-16)],
   }
 ];
+const AZULEJO: Play = { courts, mid: [pt(-4,-12),pt(4,-12),pt(-7,-6)], midLook: [pt(3,11),pt(-7,6),pt(9,-5)] };
+/** Jogadas escritas para o mapa, se houver. */
+export const playOf = (map: GameMap): Play | undefined => map.play ?? (map.id==='azulejo' ? AZULEJO : undefined);
 const styles = ['split 3+2','entrada longa','pressão no meio','contato','finta e volta'];
 
-/** Os papéis duram a rodada. Perder o primeiro não muda a granada de quem já está alinhado. */
+/** Execuções, defesa e retomada com lugares marcados à mão. Os papéis duram a rodada. Perder o primeiro não muda a granada de quem já está alinhado. */
 export class VillaPlan {
   private style:number;
   private roles = new Map<number,number>();
@@ -34,12 +42,15 @@ export class VillaPlan {
   private tapAt = -1;
   private announced = false;
 
-  constructor(round:number, seed:number) {
+  private play:Play;
+
+  constructor(round:number, seed:number, play:Play=AZULEJO) {
+    this.play = play;
     this.style = (round-1 + Math.abs(seed)%5)%5;
   }
 
   attack(m:Match,bots:Client[],carrier:Client|undefined,site:number,set:(c:Client,o:Order)=>void,say:(msg:string)=>void) {
-    const s=courts[site], t=m.time, elapsed=m.phase==='live'?t-m.liveAt:0;
+    const {courts}=this.play, s=courts[site], t=m.time, elapsed=m.phase==='live'?t-m.liveAt:0;
     if (!this.roles.size) bots.filter(c=>c!==carrier).forEach((c,i)=>this.roles.set(c.p.id,i));
     const role=(c:Client)=>c===carrier?4:(this.roles.get(c.p.id)??2)%5;
     const mid=(i:number)=>this.style===0 ? i===1 || i===3 : this.style===2 ? i===0 || i===1 || i===3 : this.style===3 && i===3;
@@ -61,14 +72,14 @@ export class VillaPlan {
         continue;
       }
       if (!this.launch && !this.passed.has(id)) {
-        const via=isMid ? pt(4,12) : s.through;
-        if (dist2d(c.p.pos,via)<3.5 || elapsed>12 || c.p.pos.z<via.z-2) this.passed.add(id);
+        const via=isMid ? s.via : s.through;
+        if (dist2d(c.p.pos,via)<3.5 || elapsed>12 || dist2d(c.p.pos,at)<dist2d(via,at)-2) this.passed.add(id);
         else { set(c,{kind:'ir',key:key+'via',to:via,look}); continue; }
       }
       // A fumaça demora a assentar. A luz sai depois, enquanto os primeiros cruzam o portão.
       const delay=[0,0.8,1.55,0.12,0][i];
       const util = i===0 ? {smoke:s.smoke} : i===1 ? {fire:s.fire} : i===2 ? {flash:s.flash} :
-        i===3 ? {smoke:site===0?pt(24,-15):pt(-25,-26)} : {};
+        i===3 ? {smoke:s.cut} : {};
       if (age < 2.85 + (isMid ? 0.65 : 0) + (c===carrier ? 1.25 : 0)) {
         set(c,{kind:age<delay?'juntar':'segurar',key:key+(age<delay?'prep':'release'),to:at,
           quiet:this.style===3 && !this.launch,look,site,...util});
@@ -89,7 +100,7 @@ export class VillaPlan {
 
   // Retomada por dois acessos. Quem tem kit assume o desarme, só o apoio usa a luz.
   retake(m:Match,bots:Client[],set:(c:Client,o:Order)=>void) {
-    const bomb=m.bomb, a=bomb.site==='A', s=courts[a?0:1];
+    const bomb=m.bomb, a=bomb.site==='A', s=this.play.courts[a?0:1];
     const cost=(c:Client)=>dist2d(c.p.pos,bomb.pos) - (c.p.kit?11:0);
     const closest=[...bots].sort((x,y)=>cost(x)-cost(y));
     const defuser=m.act?.type==='defuse'?m.act.pid:closest[0]?.p.id;
@@ -100,7 +111,7 @@ export class VillaPlan {
         continue;
       }
       const i=cover.indexOf(c);
-      const dest=a?[pt(31,-15),pt(23,-10),pt(35,-10),pt(29,-19)]:[pt(-29,-26),pt(-24,-19),pt(-36,-26),pt(-31,-16)];
+      const dest=s.recover;
       const utility=i===0 && dist2d(c.p.pos,bomb.pos)>12 ? { flash:s.flash } : {};
       set(c,{kind:'ir',key:'recover'+i,to:dest[i%4],check:s.clear,look:[bomb.pos,s.entry],...utility});
     }
@@ -109,9 +120,8 @@ export class VillaPlan {
   get crossfire():boolean { return this.style===0 || this.style===3; }
 
   afterPlant(m:Match,bots:Client[],set:(c:Client,o:Order)=>void) {
-    const a=m.bomb.site==='A', s=courts[a?0:1];
-    const posts = a ? [pt(36,-7),pt(25,-8),pt(31,-15),pt(39,-17),pt(23,-12)]
-      : [pt(-35,-19),pt(-28,-24),pt(-39,-22),pt(-28,-15),pt(-23,-20)];
+    const a=m.bomb.site==='A', s=this.play.courts[a?0:1];
+    const posts = s.after;
     const picked=new Set<number>();
     for (const c of bots) {
       let best=0, distance=Infinity;
@@ -128,7 +138,7 @@ export class VillaPlan {
 
   defend(m:Match,bots:Client[],intel:Map<number,Intel>,set:(c:Client,o:Order)=>void) {
     if (!this.roles.size) bots.forEach((c,i)=>this.roles.set(c.p.id,i));
-    const pressure=[0,0];
+    const {courts}=this.play, pressure=[0,0];
     for (const entry of intel.values()) {
       if (m.time-entry.t>4) continue;
       courts.forEach((s,i)=>{
@@ -149,8 +159,8 @@ export class VillaPlan {
       if (k!==2 && counts[k]>=3) k=2;
       const j=counts[k]++;
       if (k===2) {
-        const pos = [pt(-4,-12),pt(4,-12),pt(-7,-6)][j%3];
-        set(c,{kind:'segurar',key:'arc'+j,to:pos,look:[pt(3,11),pt(-7,6),pt(9,-5)]});
+        const pos = this.play.mid[j%this.play.mid.length];
+        set(c,{kind:'segurar',key:'arc'+j,to:pos,look:this.play.midLook});
         continue;
       }
       const s=courts[k], phase=m.phase==='live'?Math.floor((m.time-m.liveAt)/14):0;
@@ -158,7 +168,7 @@ export class VillaPlan {
       const support=pressure[k]>0.8 && j===1 && dist2d(c.p.pos,s.entry)<24;
       const util=support ? (c.p.nades.inc ? {fire:s.entry} : {smoke:s.entry}) : {};
       set(c,{kind:'segurar',key:'guard'+k+'-'+index+'-'+support,to:s.hold[index],
-        look:j===1?[s.short,s.entry]:[s.entry,s.short],site:k,...util});
+        look:[...(j===1?[s.short,s.entry]:[s.entry,s.short]),...(s.third?[s.third]:[])],site:k,...util});
     }
   }
 }

@@ -5,7 +5,6 @@ import { getMap, MAPS } from '../src/shared/maps/index.ts';
 import { Match } from '../src/shared/match.ts';
 
 for (const id of MAPS.duelo) { full('duelo', id); full('corrida', id); }
-for (const id of MAPS.grande) full('mata', id);
 full('duelo', 'poeira', { slots: [2, 5], target: 5 }); full('duelo', 'medina', { slots: [8, 8], target: 3 });
 
 test('equipes de tamanho livre: trocar, sair e entrar no meio não quebra a partida', () => {

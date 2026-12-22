@@ -59,7 +59,7 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
     for (const [n, a, k] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]] as [string, number[], number][]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
     const o = new THREE.Mesh(g, surface(m)); o.userData.mat = m; o.castShadow = o.receiveShadow = true; root.add(o);
   }
-  if (map.id === 'cais' || map.id === 'azulejo') for (const site of map.sites) {
+  if (map.painted || map.id === 'cais' || map.id === 'azulejo') for (const site of map.sites) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 512;
     const paint = canvas.getContext('2d')!;
@@ -95,6 +95,36 @@ function leafFan(n: number, L: number, y: number, droop: number): THREE.BufferGe
   return out;
 }
 
+/** Peças de cidade e de horizonte. Devolve falso quando o tipo não é daqui. */
+function scenery(k: Kit, p: Prop, r: () => number): boolean {
+  const { x, y, z, s } = p, sn = Math.sin(p.rot), cs = Math.cos(p.rot), c = p.color ?? 0x8a9298, at = (a: number, h: number, out: number): [number, number, number] => [x + a * cs + out * sn, y + h, z - a * sn + out * cs];
+  const put = (w: number, h: number, d: number, a: number, b: number, out: number, col: number, f: 'matte' | 'metal' | 'glow' = 'matte') => k.box(w, h, d, at(a, b, out), col, f, [0, p.rot, 0]);
+  if (p.type === 'cypress') { for (let i = 0; i < 5; i++) k.rod([x, y + 0.7 + i * 1.15, z], [x, y + 2.7 + i * 1.15, z], 0.86 - i * 0.13, i === 4 ? 0.03 : 0.5 - i * 0.08, [0x3a5c33, 0x456b3a, 0x35552f][i % 3], 'matte', 9); }
+  else if (p.type === 'bush') { for (let i = 0; i < 4; i++) k.ball((0.42 + r() * 0.2) * s, [x + (r() - 0.5) * 0.8 * s, y + 0.3 * s, z + (r() - 0.5) * 0.8 * s], [0x5b8a45, 0x6f9d50, 0x4a7539][i % 3], [1, 0.8, 1], 'matte', 7); }
+  else if (p.type === 'shutter') { put(2.5, 2.7, 0.08, 0, 1.35, 0.03, 0x6d747a, 'metal'); for (let i = 0; i < 9; i++) put(2.2, 0.24, 0.05, 0, 0.18 + i * 0.27, 0.09, i % 2 ? c : new THREE.Color(c).multiplyScalar(0.86).getHex(), 'metal'); put(2.6, 0.32, 0.26, 0, 2.66, 0.13, 0x565d63, 'metal'); }
+  else if (p.type === 'grille') { put(1.9, 1.15, 0.08, 0, 0.35, 0.02, 0x6d747a); put(1.7, 0.95, 0.05, 0, 0.35, 0.06, 0x2a363d); for (let i = -2; i < 3; i++) put(0.05, 0.98, 0.05, i * 0.34, 0.35, 0.1, 0x8d959b, 'metal'); put(1.75, 0.05, 0.05, 0, 0.35, 0.11, 0x8d959b, 'metal'); }
+  else if (p.type === 'ac') { put(0.85, 0.6, 0.36, 0, 0, 0.2, 0xdfe2e1); put(0.5, 0.5, 0.02, -0.12, 0, 0.39, 0x59626a); put(0.9, 0.05, 0.3, 0, -0.34, 0.16, 0x59626a, 'metal'); }
+  else if (p.type === 'pipe') { k.rod(at(0, 0.02, 0.1), at(0, s, 0.1), 0.055, 0.055, c, 'metal', 8); for (let u = 0.6; u < s; u += 1.8) put(0.2, 0.07, 0.16, 0, u, 0.08, c, 'metal'); }
+  else if (p.type === 'walllamp') { put(0.12, 0.3, 0.1, 0, 0, 0.04, 0x3b4248, 'metal'); k.rod(at(0, 0.05, 0.05), at(0, 0.18, 0.36), 0.02, 0.02, 0x3b4248, 'metal', 6).ball(0.12, at(0, 0.06, 0.38), 0xffe9b8, [1, 1.1, 1], 'glow', 8).rod(at(0, 0.14, 0.38), at(0, 0.24, 0.38), 0.18, 0.05, 0x3b4248, 'metal', 8); }
+  else if (p.type === 'vines') { for (let i = 0; i < 46 * s; i++) k.ball(0.13 + r() * 0.17, at((r() + r() - 1) * 1.5 * s, 0.1 - r() * r() * 2.3, 0.05), [0x4f7d3c, 0x639447, 0x3f6a33][i % 3], [1, 1, 0.35], 'matte', 6); }
+  else if (p.type === 'flowerbox') { put(1.3, 0.24, 0.3, 0, 0, 0.18, 0x9a5a3c); for (let i = 0; i < 7; i++) k.ball(0.13, at(-0.54 + i * 0.18, 0.2, 0.18 + (i % 2) * 0.08), [0xd9432f, 0xf2f0e6, 0x5b8a45, 0xe88aa0][i % 4], [1, 1, 1], 'matte', 6); }
+  else if (p.type === 'cask') { const n = 7; for (let i = 0; i < n; i++) { const a = i / n * 2 - 1, b = (i + 1) / n * 2 - 1, R = (q: number) => 0.5 * s * (1 - q * q * 0.18); k.rod(at(0, 0.5 * s, a * 0.62 * s), at(0, 0.5 * s, b * 0.62 * s), R(a), R(b), 0x8a5a34, 'matte', 14); } for (const q of [-0.5, -0.22, 0.22, 0.5]) k.rod(at(0, 0.5 * s, q * s - 0.03), at(0, 0.5 * s, q * s + 0.03), 0.5 * s, 0.5 * s, 0x4a4d50, 'metal', 14); }
+  else if (p.type === 'cloth' && p.to) {
+    // toldo de tecido estendido entre dois prédios
+    const t = p.to, n = 8, w = 1.5 * s, L = Math.hypot(t.x - x, t.z - z), a = Math.atan2(-(t.z - z), t.x - x), q = (i: number): [number, number, number] => [x + (t.x - x) * i / n, y + (t.y - y) * i / n - Math.sin(Math.PI * i / n) * L * 0.09, z + (t.z - z) * i / n], shade = new THREE.Color(c).multiplyScalar(0.82).getHex();
+    for (let i = 0; i < n; i++) { const A = q(i), B = q(i + 1), dl = Math.hypot(B[0] - A[0], B[2] - A[2]); k.box(Math.hypot(dl, B[1] - A[1]) + 0.02, 0.03, w * 2, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], i % 2 ? c : shade, 'matte', [0, 0, Math.atan2(B[1] - A[1], dl)]); const g = k.last(); g.translate(-(A[0] + B[0]) / 2, 0, -(A[2] + B[2]) / 2).rotateY(a).translate((A[0] + B[0]) / 2, 0, (A[2] + B[2]) / 2); }
+  }
+  else if (p.type === 'wire' && p.to) { const t = p.to, n = 9, L = Math.hypot(t.x - x, t.z - z), q = (i: number): [number, number, number] => [x + (t.x - x) * i / n, y + (t.y - y) * i / n - Math.sin(Math.PI * i / n) * L * 0.05, z + (t.z - z) * i / n]; for (let i = 0; i < n; i++) k.rod(q(i), q(i + 1), 0.018, 0.018, 0x2f3437, 'matte', 5); }
+  else if (p.type === 'antenna') { k.rod([x, y, z], [x, y + 2.6 * s, z], 0.03, 0.02, 0x7d858b, 'metal', 6); for (let i = 0; i < 4; i++) k.box(1.1 - i * 0.2, 0.03, 0.03, [x, y + (1.5 + i * 0.3) * s, z], 0x7d858b, 'metal', [0, p.rot, 0]); }
+  else if (p.type === 'dome') { k.rod([x, y, z], [x, y + 1.4 * s, z], 3 * s, 3 * s, p.color ?? 0xe8d6b0, 'matte', 20).ball(3 * s, [x, y + 1.4 * s, z], 0x3f8f8c, [1, 0.95, 1], 'matte', 24).rod([x, y + 4 * s, z], [x, y + 5.6 * s, z], 0.1 * s, 0.03, 0xd9b44a, 'metal', 8); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; k.box(0.5 * s, 0.9 * s, 0.16, [x + Math.sin(a) * 3 * s, y + 0.7 * s, z + Math.cos(a) * 3 * s], 0x2b4a55, 'matte', [0, a, 0]); } }
+  else if (p.type === 'minaret') { const W = p.color ?? 0xe6cfa2; k.box(4 * s, 9 * s, 4 * s, [x, y + 4.5 * s, z], W).box(4.7 * s, 0.6 * s, 4.7 * s, [x, y + 9.2 * s, z], 0xcaa873).rod([x, y + 9.4 * s, z], [x, y + 15 * s, z], 1.6 * s, 1.35 * s, W, 'matte', 10).rod([x, y + 15 * s, z], [x, y + 15.5 * s, z], 2.1 * s, 2.2 * s, 0xcaa873, 'matte', 10).rod([x, y + 15.5 * s, z], [x, y + 17.4 * s, z], 1 * s, 1 * s, W, 'matte', 10).ball(1.25 * s, [x, y + 17.6 * s, z], 0x3f8f8c, [1, 1.25, 1], 'matte', 16).rod([x, y + 19 * s, z], [x, y + 20.4 * s, z], 0.07, 0.03, 0xd9b44a, 'metal', 6); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; k.box(1.1 * s, 2.4 * s, 0.1, [x + Math.sin(a) * 2.02 * s, y + 6 * s, z + Math.cos(a) * 2.02 * s], 0x3a4a4e, 'matte', [0, a, 0]).box(4.1 * s, 0.5 * s, 0.1, [x + Math.sin(a) * 2.02 * s, y + 8 * s, z + Math.cos(a) * 2.02 * s], 0x3f8f8c, 'matte', [0, a, 0]); } }
+  else if (p.type === 'hill') k.ball(20 * s, [x, y - 4 * s, z], c, [1.5, 0.62, 1], 'matte', 18);
+  else if (p.type === 'chimney') { for (let i = 0; i < 8; i++) k.rod([x, y + i * 4 * s, z], [x, y + (i + 1) * 4 * s, z], (1.9 - i * 0.12) * s, (1.78 - i * 0.12) * s, i > 4 ? (i % 2 ? 0xc23a2c : 0xece6da) : 0xb9b2a6, 'matte', 16); }
+  else if (p.type === 'cooling') { const R = (q: number) => (9 - 3.6 * Math.sin(Math.min(1, q * 1.28) * Math.PI / 2) + Math.max(0, q - 0.78) * 4) * s, n = 10; for (let i = 0; i < n; i++) k.rod([x, y + i * 2.6 * s, z], [x, y + (i + 1) * 2.6 * s, z], R(i / n), R((i + 1) / n), i === n - 1 ? 0xa9aaa5 : [0xc6c6c0, 0xbdbeb8][i % 2], 'matte', 28); k.rod([x, y + 26 * s - 0.4, z], [x, y + 26 * s, z], R(1) * 0.93, R(1) * 0.93, 0x3c4246, 'matte', 28); }
+  else if (p.type === 'well') { for (const a of [-1, 1]) k.box(0.14, 2.1, 0.14, [x + a * 0.95, y + 1.05, z], 0x7a5330); k.rod([x - 1, y + 1.75, z], [x + 1, y + 1.75, z], 0.07, 0.07, 0x7a5330, 'matte', 8).box(2.5, 0.08, 1, [x, y + 2.28, z - 0.42], 0xb4583a, 'matte', [0.5, 0, 0]).box(2.5, 0.08, 1, [x, y + 2.28, z + 0.42], 0xa84f34, 'matte', [-0.5, 0, 0]).rod([x, y + 1.7, z], [x, y + 1.1, z], 0.02, 0.02, 0x4a4038, 'matte', 5).rod([x, y + 0.85, z], [x, y + 1.1, z], 0.13, 0.17, 0x6f7377, 'metal', 8); }
+  else return false; return true;
+}
+
 function props(list: Prop[]): THREE.Group {
   const k = new Kit(), leaf: THREE.BufferGeometry[] = [], r = rng(9);
   for (const p of list) {
@@ -115,6 +145,7 @@ function props(list: Prop[]): THREE.Group {
       const t = p.to, L = Math.hypot(t.x - x, t.z - z), n = Math.round(L / 0.55), at = (i: number): [number, number, number] => [x + (t.x - x) * i / n, y + (t.y - y) * i / n - Math.sin(Math.PI * i / n) * L * 0.05, z + (t.z - z) * i / n], c = [0xd9432f, 0xf2c230, 0x2f7fb8, 0x3c9a5a, 0xf4efe4], a = Math.atan2(-(t.z - z), t.x - x);
       for (let i = 0; i < n; i++) { k.rod(at(i), at(i + 1), 0.012, 0.012, 0x4a4038); if (i) { const q = at(i); k.box(0.26, 0.24, 0.012, [q[0], q[1] - 0.13, q[2]], c[i % 5], 'matte', [0, a, 0]); for (const o of [-0.085, 0.085]) k.box(0.09, 0.1, 0.012, [q[0] + Math.cos(a) * o, q[1] - 0.29, q[2] - Math.sin(a) * o], c[i % 5], 'matte', [0, a, 0]); } }
     }
+    else if (scenery(k, p, r)) continue;
     else if (p.type === 'crane') { const c = 0xd2572e; for (const a of [-9, 9]) for (const b of [-4, 4]) k.box(1, 26, 1, [x + a, 12, z + b], c); k.box(20, 1.4, 1.4, [x, 24, z + 4], c).box(20, 1.4, 1.4, [x, 24, z - 4], c).box(2.4, 2.2, 62, [x, 27, z + 6], c).box(1, 13, 1, [x, 33, z], c).box(5, 4, 6, [x, 29, z - 12], 0xe9e5da).rod([x, 27, z + 14], [x, 12, z + 14], 0.1, 0.1, 0x33383d).box(6, 2.5, 2.4, [x, 11, z + 14], 0x2f6f9f); }
   }
   const g = k.build(); g.traverse((o) => { o.receiveShadow = true; });

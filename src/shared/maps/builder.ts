@@ -1,10 +1,11 @@
-import { type Vec3, v3 } from '../math.ts';
+import { type Vec3, cross, dot, normalize, sub, v3 } from '../math.ts';
 import type { MatId } from '../materials.ts';
 import type { Ladder, Solid } from '../world.ts';
 
 export type PropType =
   | 'palm' | 'bush' | 'lamp' | 'walllamp' | 'banner' | 'pot' | 'cable' | 'ac' | 'awning' | 'crane' | 'bollard'
-  | 'tree' | 'fountain' | 'sign' | 'window' | 'door' | 'vines' | 'pipe' | 'tire' | 'flowerbox' | 'antenna' | 'dome' | 'tarp';
+  | 'tree' | 'fountain' | 'sign' | 'window' | 'door' | 'vines' | 'pipe' | 'tire' | 'flowerbox' | 'antenna' | 'dome' | 'tarp'
+  | 'cypress' | 'cloth' | 'wire' | 'shutter' | 'cask' | 'hill' | 'cooling' | 'chimney' | 'minaret' | 'grille' | 'well';
 
 /** Enfeite só visual (a colisão, quando existe, vem de um Solid separado). */
 export interface Prop { type: PropType; x: number; y: number; z: number; rot: number; s: number; color?: number; to?: Vec3; text?: string }
@@ -22,7 +23,22 @@ export interface Theme {
 export interface Spawn { x: number; y: number; z: number; yaw: number }
 export interface Site { name: 'A' | 'B'; x0: number; z0: number; x1: number; z1: number; y: number }
 
+/** Piso de um trecho, para o radar mostrar onde se anda e a altura de cada lugar. */
+export interface Floor { x0: number; z0: number; x1: number; z1: number; y: number; roof?: boolean }
+
 export interface Place { name: string; x0: number; z0: number; x1: number; z1: number }
+
+/** Lugares de uma execução: por onde se entra, onde se espera, o que se queima e o que se segura. */
+export interface Court {
+  /** Passagem dos que vão pela entrada principal e dos que dividem pelo meio. */ through: Vec3; via: Vec3;
+  /** Entrada principal, a segunda entrada e, quando há, uma terceira que a defesa também confere. */ entry: Vec3; short: Vec3; third?: Vec3;
+  /** Espera antes de entrar: 5 da entrada principal, o último com a bomba, e 3 da divisão. */ line: Vec3[]; balcony: Vec3[];
+  plant: Vec3;
+  /** Fumaça na volta da defesa, segunda fumaça, fogo no canto de quem segura e luz. */ smoke: Vec3; cut: Vec3; fire: Vec3; flash: Vec3;
+  /** Cantos a limpar, 6 postos da defesa (0 e 4 vigiam a entrada, 1 e 3 a segunda), pós-plante e retomada. */ clear: Vec3[]; hold: Vec3[]; after: Vec3[]; recover: Vec3[];
+}
+/** Jogadas de um mapa: ponto A, ponto B e os postos do meio. */
+export interface Play { courts: Court[]; mid: Vec3[]; midLook: Vec3[] }
 
 export interface GameMap {
   id: string;
@@ -43,9 +59,18 @@ export interface GameMap {
   sites: Site[];
   /** Nome dos lugares, do mais específico para o mais amplo: o bot avisa por eles e o radar mostra onde você está. */
   places?: Place[];
+  /** Mapas com desnível: pisos e o índice do primeiro bloco que é objeto, e não prédio. */
+  plan?: { floors: Floor[]; from: number };
+  /** Jogadas dos bots neste mapa. Sem elas, eles leem o mapa pela malha. */
+  play?: Play;
+  /** Pinta no chão a letra e o contorno dos bombsites. */
+  painted?: boolean;
   /** Limites jogáveis (x0, z0, x1, z1), usados pelo radar e pela malha dos bots. */
   bounds: [number, number, number, number];
 }
+
+/** Mapas em que os bots jogam com utilitárias completas e jogadas sorteadas. */
+export const tuned = (m: GameMap): boolean => !!m.plan || m.id === 'cais' || m.id === 'azulejo';
 
 export interface BoxOpts { mat?: MatId; tint?: number; uv?: 'world' | 'fit'; rot?: number; clip?: boolean; shot?: boolean; visible?: boolean; taper?: number }
 
@@ -79,6 +104,14 @@ export class MapBuilder {
       vs = vs.map((p) => v3(cx + (p.x - cx) * c + (p.z - cz) * s, p.y, cz - (p.x - cx) * s + (p.z - cz) * c));
     }
     return this.add(vs, BOX_FACES, o);
+  }
+
+  /** Prisma: contorno convexo em (ao longo, altura), esticado de t0 a t1 na outra direção. */
+  prism(pts: [number, number][], along: 'x' | 'z', t0: number, t1: number, o: BoxOpts = {}): Solid {
+    const n = pts.length, at = ([a, y]: [number, number], t: number) => (along === 'x' ? v3(a, y, t) : v3(t, y, a)), vs = [...pts.map((p) => at(p, t0)), ...pts.map((p) => at(p, t1))];
+    const faces = [pts.map((_, i) => i), pts.map((_, i) => n + i), ...pts.map((_, i) => [i, (i + 1) % n, n + ((i + 1) % n), n + i])], c = v3(); for (const v of vs) { c.x += v.x / vs.length; c.y += v.y / vs.length; c.z += v.z / vs.length; }
+    for (const f of faces) { const m = normalize(cross(sub(vs[f[1]], vs[f[0]]), sub(vs[f[2]], vs[f[0]]))); if (dot(m, sub(vs[f[0]], c)) < 0) f.reverse(); }
+    return this.add(vs, faces, o);
   }
 
   /** Caixa por centro na base e dimensões. */

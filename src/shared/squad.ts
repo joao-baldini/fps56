@@ -1,4 +1,4 @@
-import { VillaPlan } from './villaPlan.ts';
+import { VillaPlan, playOf } from './villaPlan.ts';
 import { type Vec3, clone, dist, dist2d, rng, v3 } from './math.ts';
 import { BOMB_TIME, DEFUSE_KIT, DEFUSE_TIME, type Client, type Match } from './match.ts';
 import type { Nav } from './nav.ts';
@@ -143,7 +143,7 @@ export class Squad {
   private begin(m: Match): void {
     // aprende: o ponto que deu certo volta a ser escolhido; o que falhou esfria
     if (this.round > 0 && m.mode.bomb && this.taste.length) { const n = m.score[this.team]; this.taste[this.site] = Math.min(3, Math.max(0.4, this.taste[this.site] * (n > this.lost ? 1.25 : 0.75))); }
-    this.villa = m.map.id==='azulejo' ? new VillaPlan(m.round, m.side(this.team) === 0 ? m.planSeed : Math.imul(m.planSeed ^ m.round, 0x45d9f3b) >>> 8) : undefined;
+    const play = playOf(m.map); this.villa = play && new VillaPlan(m.round, m.side(this.team) === 0 ? m.planSeed : Math.imul(m.planSeed ^ m.round, 0x45d9f3b) >>> 8, play);
     this.lost = m.score[this.team]; this.round = m.round; this.intel.clear(); this.orders.clear(); this.post.clear(); this.retake = false; this.plantAt = null; this.spots = [];
     const all = this.mates(m), n = all.length, cash = all.reduce((s, c) => s + c.p.money, 0) / Math.max(1, n); this.strength = n;
     const half = m.round === 1 || m.round === m.target; this.buy = m.free ? 'cheia' : half ? 'pistola' : cash >= 3700 ? 'cheia' : m.score[1 - this.team] === m.target - 1 || (cash > 2300 && this.r() < 0.4) ? 'forca' : 'eco';
