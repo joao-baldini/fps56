@@ -31,6 +31,7 @@ function hand(right: boolean, sleeve: number, cuff: number): THREE.Group {
 const hump = (t: number, a: number, b: number, c: number, d: number): number => smooth(clamp((t - a) / (b - a), 0, 1)) * (1 - smooth(clamp((t - c) / (d - c), 0, 1)));
 
 /** Tamanho da arma e das mãos na tela. A faca encolhe em torno do ponto onde a mão fica. */
+const SLIM = new Set(['ak47', 'm4a1s', 'm4a4']); // guarda-mão fino: a mão fecha mais
 const SIZE = 0.9, GRIP: V3 = [0.1, -0.12, -0.36];
 /** Balanço da arma do CS:GO, em unidades Source: cl_bobcycle, cl_bobup, cl_bobamt_vert, cl_bobamt_lat, cl_bob_lower_amt, cl_viewmodel_shift_*, cl_wpn_sway_*. */
 const BOB = { cycle: 0.98, up: 0.5, vert: 0.25, lat: 0.4, lower: 21, left: 1.5, right: 0.75 }, SWAY = { lag: 0.1, scale: 1.6 };
@@ -128,7 +129,7 @@ export class ViewModel {
     // silenciador: gira, sai e volta
     g.sil.visible = st ? (bare ? st < 0.62 : st > 0.3) : !bare; g.sil.position.z = st ? -(bare ? smooth(clamp((st - 0.3) / 0.3, 0, 1)) : 1 - smooth(clamp((st - 0.3) / 0.3, 0, 1))) * 0.16 : 0; g.sil.rotation.z = st ? st * 14 : 0;
     if (tw) { lx = lerp(lx, 0, tw); ly = lerp(ly, g.bare.y - 0.01, tw); lz = lerp(lz, g.bare.z - 0.07 + g.sil.position.z, tw); }
-    this.l.position.set(lx, ly, lz); this.l.visible = !small && !dual; this.r.visible = id !== 'c4';
+    this.l.position.set(lx, ly, lz); this.l.scale.x = SLIM.has(id) ? 0.76 : 1; this.l.visible = !small && !dual; this.r.visible = id !== 'c4';
     if (pistol && !rl && !tw) { this.l.position.set(-0.012, -0.045, 0.004); this.l.rotation.set(0.25, 0, 0.5); } else this.l.rotation.set(0, 0, 0);
 
     // ferrolho, telha e tambor
