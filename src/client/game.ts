@@ -15,7 +15,8 @@ import type { Pipeline } from './render/pipeline.ts';
 import { Hud } from './ui/hud.ts';
 import { settings } from './settings.ts';
 import { sound } from './audio.ts';
-import type { Session } from './session.ts';
+import { LocalSession, type Session } from './session.ts';
+import { Trainer } from './trainer.ts';
 
 const FOV = 73.74;
 const KEYS: Record<string, number> = { KeyW: Btn.FWD, KeyS: Btn.BACK, KeyA: Btn.LEFT, KeyD: Btn.RIGHT, Space: Btn.JUMP, ControlLeft: Btn.CROUCH, KeyC: Btn.CROUCH, ShiftLeft: Btn.WALK, KeyR: Btn.RELOAD, KeyE: Btn.USE };
@@ -28,19 +29,22 @@ interface Puppet { c: Character; shots: number; kick: number; deadT: number; dea
 /** Entrada, câmera e desenho de uma partida; quem simula é a `Session`. */
 export class Game {
   cam = new THREE.PerspectiveCamera(FOV, 1, 0.05, 220); scene = new THREE.Scene();
-  yaw = 0; pitch = 0; held = 0; paused = true; done = false; foeSeen = false;
+  yaw = 0; pitch = 0; held = 0; paused = true; done = false;
+  /** Inimigos à vista agora e o nome de quem está sob a mira. */
+  seen = new Set<number>(); aim: { name: string; team: number } | null = null; train: Trainer | null = null;
   readonly s: Session; readonly icons: Record<string, string>;
   private pipe: Pipeline; private vm: ViewModel; private fx = new Effects(); private hud: Hud; private pup = new Map<number, Puppet>(); private sun: THREE.DirectionalLight;
   private acc = 0; private seq = 0; private sel = ''; private tap = 0; private px = 0; private py = 0; private stride = 0; private killer = -1; private lit = 1; private beep = 0; private shake = 0;
   private drops = new Map<number, THREE.Object3D>(); private nades = new Map<number, THREE.Object3D>(); private bomb: THREE.Object3D;
   private onEvent: (e: GameEvent) => void;
 
-  constructor(pipe: Pipeline, s: Session, icons: Record<string, string>, hudEl: HTMLElement, onEvent: (e: GameEvent) => void) {
+  constructor(pipe: Pipeline, s: Session, icons: Record<string, string>, hudEl: HTMLElement, onEvent: (e: GameEvent) => void, changed: (k: string) => void = () => {}) {
     this.pipe = pipe; this.s = s; this.icons = icons; this.onEvent = onEvent;
     this.sun = lights(this.scene, s.map);
     this.bomb = weaponModel('c4').root; this.bomb.visible = false;
     this.scene.add(buildWorld(s.map, s.world), this.fx.root, this.bomb);
     this.vm = new ViewModel(pipe, this.me.team); this.hud = new Hud(this, hudEl);
+    if (s.mode.train && s instanceof LocalSession) { this.train = new Trainer(s, (k) => { if (k === 'knife') this.act({ a: 'knife', item: settings.knife }); changed(k); }); this.scene.add(this.train.root); }
     this.yaw = this.me.yaw; this.act({ a: 'knife', item: settings.knife });
   }
   get me(): PlayerState { return this.s.me; }
@@ -49,7 +53,12 @@ export class Game {
   /** Reaplica ajustes de vídeo sem recomeçar a partida. */
   video(): void { applyVideo(this.scene, this.sun); this.vm.video(); }
 
+  note(t: string, sub = ''): void { this.hud.say(t, sub, 3); }
+  /** No treino, clique ou E sobre um botão da parede mexe nele em vez de atirar. */
+  private press(): boolean { return !!this.train?.press(this.cam.position, this.cam.getWorldDirection(new THREE.Vector3())); }
+
   key(code: string, down: boolean): boolean {
+    if (down && code === 'KeyE' && this.press()) return true;
     const b = KEYS[code];
     if (b) { if (down) { this.held |= b; this.tap |= b; } else this.held &= ~b; return true; }
     if (!down) return false;
@@ -65,7 +74,7 @@ export class Game {
   }
   button(b: number, down: boolean): void {
     const f = b === 0 ? Btn.FIRE : b === 2 ? Btn.ALT : 0;
-    if (!f) return;
+    if (!f || (down && b === 0 && this.press())) return;
     if (down) { this.held |= f; this.tap |= f; } else this.held &= ~f;
   }
   wheel(d: number): void {
@@ -92,7 +101,7 @@ export class Game {
   private events(): void { for (const e of this.s.drain()) this.event(e); }
   private event(e: GameEvent): void {
     const me = this.me.id, pos = (id: number): Vec3 | undefined => (id === me ? undefined : this.snap.players.find((p) => p.id === id)?.pos);
-    this.hud?.event(e); this.onEvent(e);
+    this.hud?.event(e); this.train?.event(e); this.onEvent(e);
     switch (e.k) {
       case 'shot': {
         const w = WEAPONS[e.w]; if (!w) break;
@@ -153,6 +162,7 @@ export class Game {
     const eye = v3(this.cam.position.x, this.cam.position.y, this.cam.position.z); sound.listener(eye, dirFrom(this.yaw, this.pitch));
 
     this.puppets(dt, eye);
+    const res = this.train?.update(this.cam.position, this.cam.getWorldDirection(new THREE.Vector3())); if (res) { this.note(`${res.kills} eliminações em 60 segundos`, res.record ? 'Novo recorde' : `Recorde: ${res.best}`); sound.tone('win'); }
     if (p.alive && p.onGround && sp > LOUD && !this.paused) { this.stride += sp * dt; if (this.stride > 1.9) { this.stride = 0; this.foot(p.pos, false); } }
     this.objects(dt);
 
@@ -165,7 +175,9 @@ export class Game {
 
   /** Outros jogadores (e o próprio corpo, depois de morto). */
   private puppets(dt: number, eye: Vec3): void {
-    const S = this.s, me = this.me, a = S.frac, m = S.snap.m; this.foeSeen = false;
+    const S = this.s, me = this.me, a = S.frac, m = S.snap.m, f = dirFrom(this.yaw, this.pitch); this.seen.clear(); this.aim = null;
+    for (const [i, u] of this.pup) if (!S.to.players.some((o) => o.id === i)) { this.scene.remove(u.c.root); this.pup.delete(i); }
+   
     for (const o of S.to.players) {
       let u = this.pup.get(o.id); if (!u) { u = { c: new Character(o.team), shots: o.shots, kick: 0, deadT: 9, deadDir: 1, stride: 0 }; this.pup.set(o.id, u); this.scene.add(u.c.root); }
       const l = S.from.players.find((x) => x.id === o.id) ?? o, tp = Math.hypot(o.pos.x - l.pos.x, o.pos.z - l.pos.z) > 1.5 ? 1 : a;
@@ -176,8 +188,11 @@ export class Game {
       if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, weapon: o.w, knife: o.knife, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
       if (o.id === me.id || !o.alive) continue;
       if (o.ground && v > LOUD) { u.stride += v * dt; if (u.stride > 1.9 && !(this.paused && !S.online)) { u.stride = 0; this.foot(at, true); } }
-      const h = v3(at.x, at.y + 1.4, at.z), f = dirFrom(this.yaw, this.pitch), d = normalize(v3(h.x - eye.x, h.y - eye.y, h.z - eye.z));
-      if (me.alive && d.x * f.x + d.y * f.y + d.z * f.z > 0.6 && S.world.clear(eye, h) && !S.smoked(eye, h)) this.foeSeen = true;
+      const h = v3(at.x, at.y + 1.4, at.z), d = normalize(v3(h.x - eye.x, h.y - eye.y, h.z - eye.z));
+      const dot = d.x * f.x + d.y * f.y + d.z * f.z; if (!me.alive || dot < 0.6 || (o.team === me.team && dot < 0.99) || !S.world.clear(eye, h) || S.smoked(eye, h)) continue;
+      if (o.team !== me.team) this.seen.add(o.id);
+      // nome de quem está sob a mira: distância lateral menor que a largura do corpo
+      const R = Math.hypot(at.x - eye.x, at.z - eye.z), fh = Math.hypot(f.x, f.z), side = Math.abs((at.x - eye.x) * f.z - (at.z - eye.z) * f.x) / (fh || 1), y = eye.y + (f.y / (fh || 1)) * R; if (!this.train && side < 0.35 && y > at.y && y < at.y + 1.85) this.aim = { name: o.name, team: o.team };
     }
   }
   /** Armas no chão, granadas no ar e a bomba. */
@@ -201,7 +216,7 @@ export class Game {
     sound.step(m, far ? at : undefined, far && this.muffled(v3(at.x, at.y + 1, at.z)));
   }
   dispose(): void {
-    this.done = true; this.s.leave();
+    this.done = true; this.s.leave(); this.train?.dispose();
     this.scene.traverse((o) => { if (o.userData.mat) (o as THREE.Mesh).geometry.dispose(); }); this.sun.shadow.map?.dispose();
   }
 }

@@ -14,6 +14,20 @@ export interface PublicPlayer {
   kills: number; deaths: number; level: number; prot: boolean; ping: number;
 }
 
+const PUBLIC = ['id', 'name', 'team', 'bot', 'alive', 'yaw', 'pitch', 'crouch', 'ground', 'w', 'knife', 'alt', 'shots', 'reloading', 'zoom', 'pin', 'using', 'bomb', 'helmet', 'armor', 'kills', 'deaths', 'level', 'prot', 'ping'] as const;
+/** Jogadores sem os nomes dos campos: com 12 na sala, um terço do tamanho. */
+export const slim = (l: PublicPlayer[]): unknown[][] => l.map((p) => [p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, ...PUBLIC.map((k) => (typeof p[k] === 'boolean' ? +p[k] : p[k]))]);
+const FLAG = new Set<string>(['bot', 'alive', 'ground', 'alt', 'reloading', 'using', 'bomb', 'helmet', 'armor', 'prot']);
+/** Desfaz `slim`; devolve null se algo não estiver no formato. */
+export function unslim(l: unknown): PublicPlayer[] | null {
+  if (!Array.isArray(l) || l.length > 16) return null; const out: PublicPlayer[] = [];
+  for (const a of l as unknown[][]) {
+    if (!Array.isArray(a) || a.length !== PUBLIC.length + 6 || a.slice(0, 6).some((v) => !Number.isFinite(v))) return null; const n = a as number[], o: Record<string, unknown> = { pos: { x: n[0], y: n[1], z: n[2] }, vel: { x: n[3], y: n[4], z: n[5] } };
+    PUBLIC.forEach((k, i) => { const v = a[i + 6]; o[k] = FLAG.has(k) ? !!v : k === 'name' || k === 'w' || k === 'knife' ? String(v) : Number(v) || 0; }); out.push(o as unknown as PublicPlayer);
+  }
+  return out;
+}
+
 export interface BombInfo { state: 'none' | 'carried' | 'dropped' | 'planted' | 'defused' | 'boom'; pos: Vec3; site: string; at: number; end: number }
 export interface Action { type: 'plant' | 'defuse'; pid: number; start: number; end: number }
 

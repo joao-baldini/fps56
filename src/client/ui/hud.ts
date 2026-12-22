@@ -27,13 +27,13 @@ export class Hud {
   private last = new Map<string, string>();
   private g: CanvasRenderingContext2D;
   private plan: ReturnType<typeof drawPlan>;
-  private hit = 0; private hurt = 0; private white = 0; private hold = 0; private fade = 0.2; private msgT = 0; private from: Vec3 | null = null; private spotT = 0; private spot: Vec3 | null = null; private fpsN = 0; private fpsT = 0;
+  private hit = 0; private hurt = 0; private white = 0; private hold = 0; private fade = 0.2; private msgT = 0; private from: Vec3 | null = null; private spots = new Map<number, { pos: Vec3; t: number }>(); private fpsN = 0; private fpsT = 0;
   private game: Game;
   constructor(game: Game, root: HTMLElement) {
     this.game = game; root.innerHTML = '';
     const add = (n: string, h: string) => { this.el[n] = $(h); root.append(this.el[n]); };
     add('scope', '<div class="scope" hidden></div>'); add('optic', '<div class="optic" hidden><i></i></div>'); add('hurt', '<div class="hurt"></div>'); add('dir', '<div class="dir"></div>'); add('cross', `<div class="cross">${CROSS}</div>`); add('hitm', '<div class="hitm"></div>'); add('white', '<div class="white"></div>');
-    add('score', '<div class="score plate"></div>'); add('radar', '<canvas class="radar" width="380" height="380"></canvas>'); add('money', '<div class="money plate"></div>'); add('vit', '<div class="vit plate"></div>'); add('ammo', '<div class="ammo plate"></div>'); add('inv', '<div class="inv"></div>'); add('feed', '<div class="feed"></div>'); add('msg', '<div class="msg" role="status"></div>'); add('hint', '<div class="hint plate" hidden></div>'); add('fps', '<div class="fps"></div>');
+    add('score', '<div class="score plate"></div>'); add('radar', '<canvas class="radar" width="380" height="380"></canvas>'); add('money', '<div class="money plate"></div>'); add('vit', '<div class="vit plate"></div>'); add('ammo', '<div class="ammo plate"></div>'); add('inv', '<div class="inv"></div>'); add('feed', '<div class="feed"></div>'); add('msg', '<div class="msg" role="status"></div>'); add('hint', '<div class="hint plate" hidden></div>'); add('who', '<div class="who"></div>'); add('fps', '<div class="fps"></div>');
     this.g = (this.el.radar as HTMLCanvasElement).getContext('2d')!; this.plan = drawPlan(game.s.map, 380, 380);
   }
   private set(n: string, h: string): void { if (this.last.get(n) !== h) { this.last.set(n, h); this.el[n].innerHTML = h; } }
@@ -44,14 +44,14 @@ export class Hud {
     if (e.k === 'hit') { if (e.a === me && e.v !== me) { this.hit = 0.22; this.el.hitm.style.color = e.hs ? '#ffd21f' : '#fff'; } if (e.v === me) { this.hurt = Math.min(1, 0.35 + e.dmg / 70); this.from = G.snap.players.find((p) => p.id === e.a)?.pos ?? e.pos; } }
     else if (e.k === 'kill') {
       const t = (id: number) => G.snap.players.find((p) => p.id === id)?.team ?? 0, by = G.snap.players.find((p) => p.id === e.a), on = (k: 'blind' | 'air' | 'noscope' | 'smoke' | 'wall' | 'hs') => (e[k] ? killIcon(k) : ''), pic = e.w === 'knife' ? this.pic(by?.knife ?? '') : G.icons[e.w];
-      const d = $(`<div class="plate ${e.a === me && e.v !== me ? 'mine' : ''}">${on('blind')}${e.a >= 0 && e.a !== e.v ? `<span class="c${t(e.a)}">${name(e.a)}</span>` : ''}${on('air')}${pic ? `<img src="${pic}" alt="${esc(WEAPONS[e.w].name)}">` : killIcon('fall')}${on('noscope')}${on('smoke')}${on('wall')}${on('hs')}<span class="c${t(e.v)}">${name(e.v)}</span></div>`); this.el.feed.prepend(d); setTimeout(() => d.remove(), 6000);
+      const d = $(`<div class="plate ${e.a === me && e.v !== me ? 'mine' : ''}">${on('blind')}${e.a >= 0 && e.a !== e.v ? `<span class="c${t(e.a)}">${name(e.a)}</span>` : ''}${on('air')}${pic ? `<img src="${pic}" alt="${esc(WEAPONS[e.w].name)}">` : killIcon('fall')}${on('noscope')}${on('smoke')}${on('wall')}${on('hs')}<span class="c${t(e.v)}">${name(e.v)}</span></div>`); this.el.feed.prepend(d); while (this.el.feed.children.length > 6) this.el.feed.lastElementChild!.remove(); setTimeout(() => d.remove(), 6000);
       if (e.a === me && e.v !== me) this.hit = 0.4;
     } else if (e.k === 'flash') { this.hold = Math.max(this.hold, e.hold); this.fade = Math.max(this.fade, e.fade); this.white = 1; }
     else if (e.k === 'phase') { if (e.phase === 'live') this.say('Valendo!', '', 1.2); else if (e.phase === 'freeze') this.say(G.s.mode.rounds ? `Rodada ${e.round}` : 'Prepare-se', G.s.mode.ladder ? '' : 'B abre a loja.', 3); }
     else if (e.k === 'half') this.say('Troca de lado', G.snap.m.free ? '' : 'O dinheiro volta para $800', 4);
     else if (e.k === 'round') { const won = e.winner === G.me.team, why = { elim: 'Eliminação', time: 'Tempo esgotado', boom: 'A bomba explodiu', defuse: 'Bomba desarmada', draw: 'Empate em vida', left: '', target: '' }[e.reason]; this.say(e.winner < 0 ? 'Rodada empatada' : won ? 'Rodada vencida' : 'Rodada perdida', `${why}. ${this.report(e.report)}${G.snap.m.free ? '' : ` +$${e.money}`}`, 5); }
     else if (e.k === 'planted') this.say(`Bomba plantada no ${e.site}`, '', 3); else if (e.k === 'level' && e.p === me) this.say(WEAPONS[GUN_LADDER[Math.min(GUN_LADDER.length - 1, e.level)]].name, `Nível ${Math.min(GUN_LADDER.length, e.level + 1)} de ${GUN_LADDER.length}`, 1.6);
-    else if (e.k === 'shot' && e.p !== me && !e.quiet) { this.spot = e.o; this.spotT = 1.5; }
+    else if (e.k === 'shot' && e.p !== me && !e.quiet && G.snap.players.some((q) => q.id === e.p && q.team !== G.me.team)) this.spots.set(e.p, { pos: e.o, t: 1.5 });
   }
   /** Foto da faca escolhida, ou da padrão enquanto as outras não carregam. */
   private pic(knife: string): string { return this.game.icons[`knife:${knife}`] ?? this.game.icons.knife; }
@@ -60,7 +60,9 @@ export class Hud {
   update(dt: number): void {
     const G = this.game, p = G.me, m = G.snap.m, w = activeWeapon(p), gun = activeGun(p), planted = m.bomb.state === 'planted', left = Math.max(0, (planted ? m.bomb.end : m.phaseEnd) - m.time), foe = 1 - p.team;
     const clock = m.phase === 'over' ? '' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
-    this.set('score', `<div class="big t${p.team}">${m.score[p.team]}</div><div class="t ${left < 10 || planted ? 'low' : ''}">${clock}<small>${planted ? 'bomba' : m.phase === 'freeze' ? 'compra' : `até ${m.target}`}</small></div><div class="big t${foe}">${m.score[foe]}</div>`);
+    const tr = G.train, pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+    if (tr) this.set('score', `<div class="big t0">${tr.kills}</div><div class="t ${tr.until && tr.until - m.time < 10 ? 'low' : ''}">${tr.until ? Math.ceil(tr.until - m.time) : 'Treino'}<small>${tr.until ? 'segundos' : settings.trBest ? `recorde ${settings.trBest}` : 'eliminações'}</small></div><div class="stat"><b>${pct(tr.hits, tr.shots)}</b> acerto<br><b>${pct(tr.heads, tr.kills)}</b> cabeça</div>`);
+    else this.set('score', `<div class="big t${p.team}">${m.score[p.team]}</div><div class="t ${left < 10 || planted ? 'low' : ''}">${clock}<small>${planted ? 'bomba' : m.phase === 'freeze' ? 'compra' : `até ${m.target}`}</small></div><div class="big t${foe}">${m.score[foe]}</div>`);
     this.el.money.hidden = m.free || !G.s.mode.rounds; this.set('money', `$${p.money}`);
     this.set('vit', `<span><span class="big ${p.hp < 30 ? 'low' : ''}">${p.hp}</span> <small>vida</small></span><span><span class="big">${p.armor}</span> <small>colete${p.helmet ? ' + capacete' : ''}</small></span>`);
     this.set('ammo', `<small>${esc(w.name)}${p.reloadEnd ? ', recarregando' : gun?.alt ? (w.alt === 'burst' ? ', rajada' : ', sem silenciador') : ''}</small><br>${gun ? `<span class="big">${gun.mag}</span> <span class="res">/ ${G.s.mode.rounds ? gun.res : '∞'}</span>` : w.cls === 'nade' && p.nade ? `<span class="big">${p.nades[p.nade]}</span>` : p.slot === 5 ? '<span class="big">1</span>' : '<span class="big">–</span>'}`);
@@ -72,6 +74,7 @@ export class Hud {
     else { const d = p.alive && G.s.mode.rounds && G.snap.drops.find((q) => q.gun && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 1.5); if (d && d.gun) hint = `E pega ${esc(WEAPONS[d.gun.id].name)}`; }
     this.el.hint.hidden = !hint; if (hint) this.set('hint', hint);
 
+    this.set('who', G.aim ? `<span class="c${G.aim.team}">${esc(G.aim.name)}</span>` : '');
     this.msgT -= dt; this.el.msg.hidden = this.msgT <= 0; this.hit -= dt; this.el.hitm.style.opacity = String(Math.max(0, Math.min(1, this.hit * 6))); this.hurt = Math.max(0, this.hurt - dt * 1.8); this.el.hurt.style.opacity = String(this.hurt * 0.8);
     if (this.hold > 0) this.hold -= dt; else { this.white = Math.max(0, this.white - dt / this.fade); if (!this.white) this.fade = 0.2; } this.el.white.style.opacity = String(this.white ** 0.8);
     if (this.from) { this.el.dir.style.opacity = String(Math.min(1, this.hurt * 2)); this.el.dir.style.transform = `rotate(${-angDiff(anglesTo(p.pos, this.from).yaw, G.yaw)}rad)`; }
@@ -84,7 +87,9 @@ export class Hud {
   private radar(dt: number): void {
     const G = this.game, g = this.g, p = G.me, { canvas, to, k } = this.plan, [x, y] = to(p.pos.x, p.pos.z), z = 10.5 / k; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 380, 380); g.translate(190, 190); g.rotate(G.yaw); g.scale(z, z); g.translate(-x, -y); g.drawImage(canvas, 0, 0);
     const dot = (v: Vec3, c: string, r: number) => { const [a, b] = to(v.x, v.z); g.fillStyle = c; g.beginPath(); g.arc(a, b, r / z, 0, 7); g.fill(); };
-    this.spotT -= dt; const foe = G.snap.players.find((q) => q.team !== p.team); if (foe?.alive && G.foeSeen) { this.spot = foe.pos; this.spotT = 0.6; } if (this.spot && this.spotT > 0) dot(this.spot, '#d5392a', 9); if (G.snap.m.bomb.state === 'planted' || (G.snap.m.bomb.state === 'dropped' && G.snap.m.sides[p.team] === 0)) dot(G.snap.m.bomb.pos, '#ffd21f', 8);
+    for (const q of G.snap.players) { if (!q.alive) this.spots.delete(q.id); else if (q.id !== p.id && q.team === p.team) dot(q.pos, '#3f8fd0', 8); else if (G.seen.has(q.id)) this.spots.set(q.id, { pos: q.pos, t: 0.6 }); }
+    for (const [i, s] of this.spots) { s.t -= dt; if (s.t > 0) dot(s.pos, '#d5392a', 9); else this.spots.delete(i); }
+    if (G.snap.m.bomb.state === 'planted' || (G.snap.m.bomb.state === 'dropped' && G.snap.m.sides[p.team] === 0)) dot(G.snap.m.bomb.pos, '#ffd21f', 8);
     g.setTransform(1, 0, 0, 1, 190, 190); g.fillStyle = '#fff'; g.strokeStyle = '#161a1d'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -14); g.lineTo(10, 11); g.lineTo(0, 5); g.lineTo(-10, 11); g.closePath(); g.stroke(); g.fill();
   }
 }

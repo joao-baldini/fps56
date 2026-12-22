@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMap, MAP_IDS } from '../src/shared/maps/index.ts';
+import { getMap, MAPS } from '../src/shared/maps/index.ts';
 import { World } from '../src/shared/world.ts';
 import { Nav } from '../src/shared/nav.ts';
 import { Match } from '../src/shared/match.ts';
@@ -12,12 +12,14 @@ import { armorSplit, traceBullet, bulletDamage, joints } from '../src/shared/com
 import { RECOIL_X, RECOIL_Y, WEAPONS, WEAPON_LIST } from '../src/shared/weapons.ts';
 import { SPRAY, SPRAY_DEG } from '../src/shared/spray/data.ts';
 import { stepNade, throwNade } from '../src/shared/nades.ts';
-import type { ModeId } from '../src/shared/modes.ts';
+import { MODE_LIST } from '../src/shared/modes.ts';
+import { Dummy } from '../src/shared/train.ts';
+import { merge } from '../src/client/settings.ts';
 
 const cmd = (seq: number, b: number): Cmd => ({ seq, b, yaw: 0, pitch: 0, sel: '', rt: 0 });
 const flat = () => new World([]);
 
-for (const id of MAP_IDS) test(`mapa ${id}: nascimentos livres, sem visão direta, tudo alcançável`, () => {
+for (const id of [...MAPS.duelo, ...MAPS.grande]) test(`mapa ${id}: nascimentos livres, sem visão direta, tudo alcançável`, () => {
   const m = getMap(id), w = new World(m.solids, m.ladders), nav = new Nav(w, m);
   const all = [...m.spawns.flat(), ...m.bombSpawns.flat(), ...m.dmSpawns];
   for (const s of all) {
@@ -143,12 +145,38 @@ test('dano: AK mata com um tiro na cabeça; M4A1-S contra capacete não', () => 
   assert.ok(shot('ak47') >= 100); assert.ok(shot('awp') >= 100); assert.ok(shot('m4a1s') < 100); assert.ok(shot('m4a4') < 100);
 });
 
-for (const mode of ['duelo', 'bomba', 'mata', 'corrida'] as ModeId[]) for (const id of MAP_IDS) test(`partida completa de bots: ${mode} em ${id}`, () => {
-  const map = getMap(id), world = new World(map.solids, map.ladders), nav = new Nav(world, map), m = new Match({ map, mode, world, seed: 7, economy: mode === 'bomba' });
-  const a = m.addPlayer('a', 0, new Bot(nav, 'dificil', 1)), b = m.addPlayer('b', 1, new Bot(nav, 'dificil', 2));
-  const n: Record<string, number> = {};
-  while (m.phase !== 'over' && m.time < 2400) { m.tick(); for (const e of m.snapshot(a.p.id).ev) { const k = e.k === 'round' ? `round:${e.reason}` : e.k; n[k] = (n[k] ?? 0) + 1; } b.outbox = []; }
-  console.log(mode, id, Math.round(m.time) + 's', m.score.join('x'), 'kills', a.p.kills + b.p.kills, 'tiros', n.shot, JSON.stringify(Object.fromEntries(Object.entries(n).filter(([k]) => /round|plant|defus/.test(k)))));
-  assert.equal(m.phase, 'over');
-  assert.ok(a.p.kills + b.p.kills > 0, 'ninguém se encontrou');
+for (const mode of MODE_LIST.filter((m) => !m.train)) for (const id of MAPS[mode.maps]) test(`partida completa de bots: ${mode.id}, ${mode.size} jogadores, em ${id}`, () => {
+  const map = getMap(id), world = new World(map.solids, map.ladders), nav = new Nav(world, map), m = new Match({ map, mode: mode.id, world, seed: 7, economy: mode.bomb });
+  const all = Array.from({ length: mode.size }, (_, i) => m.addPlayer(`b${i}`, i % 2, new Bot(nav, 'dificil', i + 1))), kills = () => all.reduce((s, c) => s + c.p.kills, 0);
+  const n: Record<string, number> = {}; let worst = 0, sum = 0, ticks = 0;
+  while (m.phase !== 'over' && m.time < 2400) { const t = performance.now(); m.tick(); const d = performance.now() - t; worst = Math.max(worst, d); sum += d; ticks++; for (const e of m.snapshot(all[0].p.id).ev) { const k = e.k === 'round' ? `round:${e.reason}` : e.k; n[k] = (n[k] ?? 0) + 1; } for (const c of all) c.outbox = []; }
+  console.log(mode.id, id, Math.round(m.time) + 's', m.score.join('x'), 'mortes', kills(), 'tiros', n.shot, 'tick médio', (sum / ticks).toFixed(2), 'pior', worst.toFixed(1), JSON.stringify(Object.fromEntries(Object.entries(n).filter(([k]) => /round|plant|defus/.test(k)))));
+  assert.equal(m.phase, 'over'); assert.ok(kills() > 0, 'ninguém se encontrou');
+  if (mode.dm) { assert.ok(all.every((c) => c.p.kills + c.p.deaths > 0), 'alguém ficou de fora'); assert.equal(m.score[0] + m.score[1], kills()); }
+});
+
+test('mapas 1v1: os dois lados são iguais e o nascimento tem cobertura na frente', () => {
+  for (const id of ['poeira', 'jardim', 'ringue'] as const) {
+    const m = getMap(id), w = new World(m.solids), h = (x: number, z: number) => w.ground(v3(x, 3.3, z), 5).pos.y, [x0, z0, x1, z1] = m.bounds;
+    for (let x = x0 + 0.7; x < x1; x += 0.9) for (let z = z0 + 0.7; z < z1; z += 0.9) if (Math.abs(h(x, z) - h(-x, -z)) > 0.1) { let near = false; for (const [a, b] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) near ||= Math.abs(h(x, z) - h(-x + a, -z + b)) < 0.1; assert.ok(near, `${id}: diferente em ${x.toFixed(1)},${z.toFixed(1)}`); }
+    assert.equal(m.spawns[0].length, 3); assert.ok(m.spawns[0].every((s) => Math.abs(s.x) > 15));
+  }
+});
+
+test('treino: alvos voltam em outro lugar, não atiram e as regras da parede valem', () => {
+  const map = getMap('treino'), m = new Match({ map, mode: 'treino', world: new World(map.solids), seed: 3, economy: false }), you = m.addPlayer('eu', 0);
+  for (let i = 0; i < 10; i++) m.addPlayer('Alvo', 1, new Dummy(i)); m.tick(); m.tick(); assert.equal(m.phase, 'live');
+  const dummies = () => [...m.clients.values()].filter((c) => c.brain);
+  for (const move of ['parado', 'lados', 'tudo'] as const) for (const dist of ['perto', 'medio', 'longe', 'misto'] as const) for (const arc of [90, 180, 240] as const) {
+    Object.assign(m.train, { move, dist, arc }); m.retarget(); for (let i = 0; i < 128; i++) m.tick();
+    for (const c of dummies()) { const q = c.p.pos, d = Math.hypot(q.x, q.z); assert.ok(d > 4.5 && d < 45 && q.y > -0.1, `${move} ${dist} ${arc}: alvo em ${q.x},${q.y},${q.z}`); assert.ok(Math.abs(Math.atan2(-q.x, -q.z)) * 57.3 < arc / 2 + 25); assert.ok(m.world.clear(v3(0, 1.63, 0), v3(q.x, q.y + 1.5, q.z)), 'alvo escondido'); }
+  }
+  assert.equal(you.p.hp, 100); assert.equal(you.p.kills, 0);
+  Object.assign(m.train, { move: 'parado', dist: 'perto', arc: 90, head: true }); m.retarget(); const t = dummies()[0], at = { ...t.p.pos };
+  m.hurt(t, you, 90, 0, 'ak47', { hs: false, dir: v3(0, 0, -1), pos: at }); assert.equal(t.p.hp, 100, 'corpo não conta');
+  m.hurt(t, you, 120, 0, 'ak47', { hs: true, dir: v3(0, 0, -1), pos: at }); assert.equal(t.p.alive, false); for (let i = 0; i < 40; i++) m.tick(); assert.ok(t.p.alive && Math.hypot(t.p.pos.x - at.x, t.p.pos.z - at.z) > 0.1); assert.equal(m.phase, 'live');
+});
+
+test('altura da arma: o -2 antigo é o 0 novo', () => {
+  assert.equal(merge({ vmZ: -2 }, true).vmZ, 0); assert.equal(merge({ vmZ: -1 }, true).vmZ, 0); assert.equal(merge({ vmZ: 0 }, true).vmZ, 2); assert.equal(merge({}, true).vmZ, 0); assert.equal(merge({ vmZ: -2 }).vmZ, -2);
 });

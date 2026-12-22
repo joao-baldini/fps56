@@ -28,22 +28,24 @@ function wire(c: DataConnection, bye: () => void): Wire {
   return w;
 }
 
-/** Abre uma sala. `onGuest` recebe o primeiro que entrar; os demais são recusados. */
-export async function openRoom(onCode: (code: string) => void, onGuest: (w: Wire) => void, onError: (e: NetError) => void): Promise<() => void> {
-  const P = await load(); let peer: Peer, taken = false, dead = false, tries = 0;
+/** Abre uma sala para até `max` convidados. Com um só, o servidor de códigos é dispensado assim que ele entra. */
+export async function openRoom(max: number, onCode: (code: string) => void, onGuest: (w: Wire) => void, onError: (e: NetError) => void): Promise<() => void> {
+  const P = await load(); let peer: Peer, n = 0, dead = false, tries = 0;
+  // sala de um convidado só: depois que ele entra, a ligação é direta e o código não vale mais
+  const idle = () => max > 1 || !n;
   const start = () => {
     const code = newCode(); peer = new P(PREFIX + code, options());
     peer.on('open', () => onCode(code));
     peer.on('connection', (c) => c.on('open', () => {
-      if (taken) { void c.send(JSON.stringify({ t: 'no', why: 'cheia' })); setTimeout(() => c.close(), 400); return; }
-      taken = true; onGuest(wire(c, () => peer.destroy()));
+      if (n >= max) { void c.send(JSON.stringify({ t: 'no', why: 'cheia' })); setTimeout(() => c.close(), 400); return; }
+      n++; onGuest(wire(c, () => { if (max === 1) peer.destroy(); else n--; }));
     }));
     // o servidor de códigos pode derrubar conexões paradas; a sala continua valendo ao reconectar
-    peer.on('disconnected', () => { if (!dead && !taken && !peer.destroyed) setTimeout(() => { if (!dead && !peer.destroyed) peer.reconnect(); }, 1000); });
-    peer.on('error', (e) => { if (e.type === 'unavailable-id' && tries++ < 4) { peer.destroy(); start(); } else if (!taken && !dead && e.type !== 'peer-unavailable') { dead = true; peer.destroy(); onError('rede'); } });
+    peer.on('disconnected', () => { if (!dead && idle() && !peer.destroyed) setTimeout(() => { if (!dead && !peer.destroyed) peer.reconnect(); }, 1000); });
+    peer.on('error', (e) => { if (e.type === 'unavailable-id' && tries++ < 4) { peer.destroy(); start(); } else if (!n && !dead && e.type !== 'peer-unavailable') { dead = true; peer.destroy(); onError('rede'); } });
   };
   start();
-  return () => { dead = true; if (!taken) peer.destroy(); };
+  return () => { dead = true; if (idle()) setTimeout(() => peer.destroy(), 400); };
 }
 
 export async function joinRoom(code: string): Promise<Wire> {

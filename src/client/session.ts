@@ -7,7 +7,8 @@ import { World } from '../shared/world.ts';
 import { Nav } from '../shared/nav.ts';
 import { Bot, botName, type Difficulty } from '../shared/bot.ts';
 import type { GameMap } from '../shared/maps/builder.ts';
-import type { ClientAction, GameEvent, Snapshot } from '../shared/protocol.ts';
+import { slim, unslim, type ClientAction, type GameEvent, type Snapshot } from '../shared/protocol.ts';
+import { Dummy } from '../shared/train.ts';
 import { cleanAction, cleanCmds, NET_VERSION, pack, unpack, type ToGuest, type ToHost } from '../shared/net.ts';
 import type { Wire } from './net.ts';
 
@@ -38,42 +39,62 @@ export abstract class Session {
   leave(): void { /* nada a fechar */ }
 }
 
-/** Partida rodando aqui: contra o bot ou como anfitrião de uma sala. */
+interface Guest { c: Client; wire: Wire; heard: number; pingAt: number }
+
+/** Partida rodando aqui: sozinho com bots ou como anfitrião de uma sala. Bots ocupam as vagas do modo. */
 export class LocalSession extends Session {
   readonly online: '' | 'host';
   match: Match;
-  private self: Client; private guest: Client | null = null; private wire: Wire | null = null; private heard = 0; private pingAt = 0;
+  private self: Client; private guests: Guest[] = []; private nav: Nav | null = null; private diff: Difficulty; private seed = (Math.random() * 1e9) | 0; private economy: boolean;
 
-  constructor(map: GameMap, mode: ModeId, o: { name: string; economy: boolean; diff?: Difficulty; guest?: { name: string; wire: Wire } }) {
-    super(map, mode); const seed = (Math.random() * 1e9) | 0; this.online = o.guest ? 'host' : '';
-    this.match = new Match({ map, mode, world: this.world, seed, economy: o.economy }); this.self = this.match.addPlayer(o.name, 0);
-    if (o.guest) {
-      const w = (this.wire = o.guest.wire); this.guest = this.match.addPlayer(o.guest.name, 1); this.heard = performance.now(); const id = this.guest.p.id;
-      w.rel(pack({ t: 'go', v: NET_VERSION, map: map.id, mode, economy: o.economy, snap: this.match.snapshot(id) }));
-      w.onmsg = (s) => {
-        const m = unpack<ToHost>(s); if (!m) return; this.heard = performance.now();
-        if (m.t === 'c') this.match.pushCmds(id, cleanCmds(m.c)); else if (m.t === 'a') { const a = cleanAction(m.a); if (a) this.match.action(id, a); }
-        else if (m.t === 'o' && typeof m.s === 'number') this.guest!.ping = clamp(Math.round(performance.now() - m.s), 0, 999);
-      };
-      w.onclose = () => this.drop();
-    } else this.match.addPlayer(botName(), 1, new Bot(new Nav(this.world, map), o.diff ?? 'medio', seed));
+  constructor(map: GameMap, mode: ModeId, o: { name: string; economy: boolean; diff?: Difficulty; guest?: { name: string; wire: Wire }; /** Sala aberta mesmo sem ninguém ainda. */ room?: boolean }) {
+    super(map, mode); this.online = o.guest || o.room ? 'host' : ''; this.diff = o.diff ?? 'medio'; this.economy = o.economy;
+    this.match = new Match({ map, mode, world: this.world, seed: this.seed, economy: o.economy }); this.self = this.match.addPlayer(o.name, 0);
+    if (o.guest) this.join(o.guest.name, o.guest.wire); this.fill();
     this.pull(); this.prevMe = this.me; this.from = this.to;
   }
   get rt(): number { return this.match.tickN; }
+  private side(t: number): Client[] { return [...this.match.clients.values()].filter((c) => c.p.team === t); }
+  /** Completa as vagas com bots, ou ajusta a quantidade de alvos do treino. */
+  fill(): void {
+    const M = this.match, S = this.mode.size;
+    if (this.mode.train) { const l = this.side(1); for (let i = l.length; i < M.train.count; i++) M.addPlayer('Alvo', 1, new Dummy(++this.seed)); for (const c of l.slice(M.train.count)) M.removePlayer(c.p.id); return; }
+    if (S === 2 && this.online) return;
+    for (const t of [0, 1]) for (let n = this.side(t).length; n < S / 2; n++) M.addPlayer(botName([...M.clients.values()].map((c) => c.p.name)), t, new Bot((this.nav ??= new Nav(this.world, this.map)), this.diff, ++this.seed));
+  }
+  get full(): boolean { return this.guests.length + 1 >= this.mode.size; }
+  /** Alguém entrou: no mata-mata, a qualquer momento, no lugar de um bot da equipe com menos gente. */
+  join(name: string, w: Wire): void {
+    const M = this.match, people = (t: number) => this.side(t).filter((c) => !c.brain).length, t = this.mode.size === 2 || people(1) <= people(0) - 1 ? 1 : 0, bot = this.side(t).find((c) => c.brain);
+    const c = M.addPlayer(name, t), id = c.p.id, g: Guest = { c, wire: w, heard: performance.now(), pingAt: 0 }; if (bot && this.side(t).length > this.mode.size / 2) M.removePlayer(bot.p.id); this.guests.push(g);
+    w.rel(pack({ t: 'go', v: NET_VERSION, map: this.map.id, mode: this.mode.id, economy: this.economy, snap: M.snapshot(id) }));
+    w.onmsg = (s) => {
+      const m = unpack<ToHost>(s); if (!m) return; g.heard = performance.now();
+      if (m.t === 'c') M.pushCmds(id, cleanCmds(m.c)); else if (m.t === 'a') { const a = cleanAction(m.a); if (a) M.action(id, a); }
+      else if (m.t === 'o' && typeof m.s === 'number') c.ping = clamp(Math.round(performance.now() - m.s), 0, 999);
+    };
+    w.onclose = () => this.drop(g);
+  }
   private pull(): void { this.from = this.to; this.prevMe = this.me; this.snap = this.to = copy(this.match.snapshot(this.self.p.id)); this.me = this.snap.you!; this.queue.push(...this.snap.ev); }
-  private drop(): void { if (this.closed || !this.guest) return; this.closed = 'saiu'; this.match.removePlayer(this.guest.p.id); this.wire?.close(); }
+  private drop(g: Guest): void {
+    if (this.closed || !this.guests.includes(g)) return; this.guests = this.guests.filter((x) => x !== g); if (this.mode.size === 2) this.closed = 'saiu';
+    this.match.removePlayer(g.c.p.id); g.wire.close(); if (!this.closed) this.fill();
+  }
 
   step(c: Cmd): void {
-    this.match.pushCmds(this.self.p.id, [c]); this.match.tick(); this.pull(); const w = this.wire;
-    if (!w || this.closed) return;
-    const s = this.match.snapshot(this.guest!.p.id), now = performance.now();
-    if (s.ev.length) w.rel(pack({ t: 'e', n: s.tick, ev: s.ev }));
-    if (s.tick % 2 === 0) w.fast(pack({ t: 's', s: { ...s, ev: [] } }));
-    if (now > this.pingAt) { this.pingAt = now + 1000; w.fast(pack({ t: 'p', s: now })); }
-    if (now - this.heard > TIMEOUT) this.drop();
+    this.match.pushCmds(this.self.p.id, [c]); this.match.tick(); this.pull(); if (this.closed) return;
+    // com mais gente, menos pacotes por segundo para cada um: a banda de envio é a do anfitrião
+    const now = performance.now(), every = this.guests.length > 2 ? 3 : 2;
+    this.guests.forEach((g, i) => {
+      const { players, ...s } = this.match.snapshot(g.c.p.id), w = g.wire;
+      if (s.ev.length) w.rel(pack({ t: 'e', n: s.tick, ev: s.ev }));
+      if ((s.tick + i) % every === 0) w.fast(pack({ t: 's', s: { ...s, ev: [] }, pl: slim(players) }));
+      if (now > g.pingAt) { g.pingAt = now + 1000; w.fast(pack({ t: 'p', s: now })); }
+    });
+    for (const g of this.guests) if (now - g.heard > TIMEOUT) this.drop(g);
   }
   act(a: ClientAction): void { this.match.action(this.self.p.id, a); const f = this.from, p = this.prevMe; this.pull(); this.from = f; this.prevMe = p; }
-  override leave(): void { this.closed ||= 'fim'; this.wire?.close(); }
+  override leave(): void { this.closed ||= 'fim'; for (const g of this.guests) g.wire.close(); }
 }
 
 /** Convidado: prevê o próprio jogador, refaz a previsão a cada resposta e desenha o adversário ~100 ms atrás. */
@@ -85,7 +106,7 @@ export class GuestSession extends Session {
     super(map, mode); this.wire = wire; this.snap = this.from = this.to = first; this.me = this.prevMe = first.you!; this.buf = [first]; this.view = first.tick; this.queue.push(...first.ev);
     wire.onmsg = (s) => {
       const m = unpack<ToGuest>(s); if (!m) return; this.heard = performance.now();
-      if (m.t === 's' && m.s?.you && m.s.m && Array.isArray(m.s.players)) this.take(m.s); else if (m.t === 'p') wire.fast(pack({ t: 'o', s: m.s }));
+      if (m.t === 's' && m.s?.you && m.s.m) { const players = unslim(m.pl); if (players) this.take({ ...m.s, players }); } else if (m.t === 'p') wire.fast(pack({ t: 'o', s: m.s }));
       else if (m.t === 'e' && Array.isArray(m.ev)) for (const e of m.ev) this.event(m.n, e);
     };
     wire.onclose = () => { this.closed ||= 'caiu'; };
@@ -102,7 +123,7 @@ export class GuestSession extends Session {
     const m = this.snap.m, say = (e: GameEvent) => { if (live) this.queue.push(e); };
     stepPlayer(p, c, this.world, DT, {
       frozen: m.phase === 'freeze' || m.phase === 'wait' || m.phase === 'over', locked: m.act?.pid === p.id, infiniteReserve: !this.mode.rounds,
-      others: this.snap.players.filter((o) => o.id !== p.id && o.alive), onShot: (_, s) => say({ k: 'shot', p: p.id, w: s.weapon.id, o: s.origin, d: s.dirs, hit: false, quiet: false, n: p.shots }),
+      others: this.snap.players.filter((o) => o.id !== p.id && o.alive && (!this.mode.dm || o.team !== p.team)), onShot: (_, s) => say({ k: 'shot', p: p.id, w: s.weapon.id, o: s.origin, d: s.dirs, hit: false, quiet: false, n: p.shots }),
       onReload: () => say({ k: 'reload', p: p.id }), onDry: () => say({ k: 'dry', p: p.id }), onAlt: () => say({ k: 'alt', p: p.id }),
     });
   }

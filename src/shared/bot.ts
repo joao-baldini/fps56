@@ -30,7 +30,8 @@ export const SKILLS: Record<Difficulty, Skill> = {
 };
 
 const NAMES = ['Zeca', 'Tonho', 'Bia', 'Caju', 'Nina', 'Dudu', 'Preta', 'Juca', 'Lia', 'Baiano', 'Rafa', 'Mandi'];
-export const botName = (r = Math.random()): string => NAMES[Math.floor(r * NAMES.length)];
+/** Nome que ninguém na partida usa. */
+export function botName(used: string[] = []): string { const l = NAMES.filter((n) => !used.includes(n)); return l[Math.floor(Math.random() * l.length)] ?? `Bot ${used.length}`; }
 
 export class Bot implements Brain {
   private nav: Nav;

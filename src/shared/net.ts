@@ -4,7 +4,7 @@ import { WEAPONS, GEAR } from './weapons.ts';
 import { knifeId } from './knives.ts';
 
 /** Muda quando a simulação ou o formato das mensagens mudam: versões diferentes não jogam juntas. */
-export const NET_VERSION = 4;
+export const NET_VERSION = 5;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LEN = 5;
 
@@ -18,7 +18,7 @@ export function readCode(s: string): string {
 export type ToHost = { t: 'hi'; v: number; name: string } | { t: 'c'; c: Cmd[] } | { t: 'a'; a: ClientAction } | { t: 'o'; s: number };
 export type ToGuest =
   | { t: 'go'; v: number; map: string; mode: string; economy: boolean; snap: Snapshot }
-  | { t: 'no'; why: 'versao' | 'cheia' } | { t: 's'; s: Snapshot } | { t: 'e'; n: number; ev: GameEvent[] } | { t: 'p'; s: number };
+  | { t: 'no'; why: 'versao' | 'cheia' } | { t: 's'; s: Omit<Snapshot, 'players'>; pl: unknown[][] } | { t: 'e'; n: number; ev: GameEvent[] } | { t: 'p'; s: number };
 
 /** Números com 5 casas: metade do tamanho e erro abaixo de 0,01 mm. */
 export const pack = (m: ToHost | ToGuest): string => JSON.stringify(m, (_, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e5) / 1e5 : v));

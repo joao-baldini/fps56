@@ -27,6 +27,8 @@ export interface GameMap {
   name: string;
   place: string;
   blurb: string;
+  /** Duelo 1v1, mapa grande (mata-mata e bomba) ou sala de treino. */
+  kind: 'duelo' | 'grande' | 'treino';
   theme: Theme;
   solids: Solid[];
   ladders: Ladder[];

@@ -4,7 +4,7 @@ import './ui/style.css';
 import { Game } from './game.ts';
 import { settings, save } from './settings.ts';
 import { sound } from './audio.ts';
-import { getMap, MAP_IDS } from '../shared/maps/index.ts';
+import { getMap, MAPS, MAP_IDS, type MapId } from '../shared/maps/index.ts';
 import { MODES, MODE_LIST, type ModeId } from '../shared/modes.ts';
 import { SKILLS, type Difficulty } from '../shared/bot.ts';
 import { World } from '../shared/world.ts';
@@ -24,8 +24,11 @@ import { Character, TEAM_NAME } from './render/character.ts';
 
 const $ = <T extends HTMLElement>(s: string): T => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('#view'), menu = $('#menu'), hudEl = $('#hud'), overlay = $('#overlay');
-if (!MAP_IDS.includes(settings.map as never)) settings.map = 'poeira';
 if (!MODE_LIST.some((m) => m.id === settings.mode)) settings.mode = 'duelo';
+/** Cada modo tem os seus mapas; guarda o último usado de cada tipo. */
+const lastMap: Partial<Record<string, string>> = {};
+function fixMap(): void { const l = MAPS[MODES[settings.mode as ModeId].maps]; if (!l.includes(settings.map as MapId)) settings.map = lastMap[MODES[settings.mode as ModeId].maps] ?? l[0]; lastMap[MODES[settings.mode as ModeId].maps] = settings.map; }
+fixMap();
 if (!Object.hasOwn(SKILLS, settings.diff)) settings.diff = 'medio';
 
 let pipe: Pipeline;
@@ -56,23 +59,26 @@ function drawShow(t: number, dt: number): void {
 // --------------------------------------------------------------------- menu
 const thumbs: Record<string, string> = {}; for (const id of MAP_IDS) thumbs[id] = drawPlan(getMap(id), 240, 180).canvas.toDataURL();
 function drawMenu(): void {
-  const on = (b: boolean) => `aria-pressed="${b}"`, mode = MODES[settings.mode as ModeId];
+  const on = (b: boolean) => `aria-pressed="${b}"`, mode = MODES[settings.mode as ModeId], big = mode.size > 2;
   menu.innerHTML = `<header><h1>RIXA</h1><button class="ghost" data-do="settings">Ajustes</button></header>
   <section><h3>Modo</h3><div class="modes">${MODE_LIST.map((m) => `<button data-mode="${m.id}" ${on(settings.mode === m.id)}><b>${m.name}</b><span>${m.blurb}</span></button>`).join('')}</div></section>
-  <section><h3>Mapa</h3><div class="maps">${MAP_IDS.map((i) => `<button data-map="${i}" ${on(settings.map === i)}><img src="${thumbs[i]}" alt=""><b>${getMap(i).name}</b></button>`).join('')}</div><p class="note" style="margin-top:8px">${getMap(settings.map).place}. ${getMap(settings.map).blurb}</p></section>
+  ${mode.train ? '' : `<section><h3>Mapa</h3><div class="maps">${MAPS[mode.maps].map((i) => `<button data-map="${i}" ${on(settings.map === i)}><img src="${thumbs[i]}" alt=""><b>${getMap(i).name}</b></button>`).join('')}</div><p class="note" style="margin-top:8px">${getMap(settings.map).place}. ${getMap(settings.map).blurb}</p></section>`}
   ${mode.rounds ? `<section><h3>Compra</h3><div class="seg">${[['', 'Tudo grátis'], ['1', 'Com dinheiro']].map(([v, l]) => `<button data-eco="${v}" ${on(settings.economy === !!v)}>${l}</button>`).join('')}</div></section>` : ''}
-  <section><h3>Bot</h3><div class="seg">${Object.entries(SKILLS).map(([k, s]) => `<button data-diff="${k}" ${on(settings.diff === k)}>${s.name}</button>`).join('')}</div></section>
-  <div class="actions"><button class="play" data-do="play">Jogar contra o bot</button><div class="online"><button class="ghost" data-do="host">Criar sala 1v1</button><button class="ghost" data-do="join">Entrar em uma sala</button></div></div>
-  <p class="note">Precisa de teclado e mouse. A sala usa o modo, o mapa e a compra escolhidos acima.</p>`;
+  ${mode.train ? '' : `<section><h3>Bot</h3><div class="seg">${Object.entries(SKILLS).map(([k, s]) => `<button data-diff="${k}" ${on(settings.diff === k)}>${s.name}</button>`).join('')}</div></section>`}
+  <div class="actions"><button class="play" data-do="play">${mode.train ? 'Treinar' : big ? 'Jogar com bots' : 'Jogar contra o bot'}</button><div class="online">${mode.train ? '' : `<button class="ghost" data-do="host">Criar sala ${big ? `para ${mode.size}` : '1v1'}</button>`}<button class="ghost" data-do="join">Entrar em uma sala</button></div></div>
+  <p class="note">Precisa de teclado e mouse. ${mode.train ? 'Os painéis de ajuste ficam na parede atrás de você.' : big ? 'Na sala, seus amigos entram quando quiserem e bots completam as vagas.' : 'A sala usa o modo, o mapa e a compra escolhidos acima.'}</p>`;
 }
 menu.addEventListener('click', (ev) => {
   const b = (ev.target as HTMLElement).closest('button'); if (!b) return; sound.unlock(); sound.click('ui'); const d = b.dataset;
-  if (d.do === 'play') { start(new LocalSession(getMap(settings.map), settings.mode as ModeId, { name: cleanName(settings.name), economy: settings.economy, diff: settings.diff as Difficulty })); return; }
+  if (d.do === 'play') { start(local()); return; }
   if (d.do === 'settings') { panel('settings'); return; } if (d.do === 'host') { void host(); return; } if (d.do === 'join') { panel('join'); return; }
   const sel = d.mode ? `[data-mode=${d.mode}]` : d.map ? `[data-map=${d.map}]` : d.eco !== undefined ? `[data-eco="${d.eco}"]` : `[data-diff=${d.diff}]`;
-  if (d.mode) settings.mode = d.mode; if (d.map) settings.map = d.map; if (d.diff) settings.diff = d.diff; if (d.eco !== undefined) settings.economy = !!d.eco;
+  if (d.mode) settings.mode = d.mode; if (d.map) settings.map = d.map; fixMap(); if (d.diff) settings.diff = d.diff; if (d.eco !== undefined) settings.economy = !!d.eco;
   save(); drawMenu(); $(sel).focus(); showcase();
 });
+
+/** Partida rodando neste navegador, com as escolhas do menu. */
+const local = (o: { guest?: { name: string; wire: Wire }; room?: boolean } = {}): LocalSession => new LocalSession(getMap(settings.map), settings.mode as ModeId, { name: cleanName(settings.name), economy: settings.economy, diff: settings.diff as Difficulty, ...o });
 
 // -------------------------------------------------------------------- salas
 let room: { code: string; stop: () => void } | null = null, attempt = 0;
@@ -83,20 +89,24 @@ const NET_MSG: Record<NetError, string> = {
 function endRoom(): void { attempt++; room?.stop(); room = null; }
 async function host(): Promise<void> {
   endRoom(); const my = attempt; panel('host');
-  const fail = (e: NetError) => { if (my === attempt) { endRoom(); panel('host', NET_MSG[e]); } };
+  // com a partida rodando, perder o servidor de códigos só impede gente nova de entrar
+  const fail = (e: NetError) => { if (my !== attempt) return; if (game) { room = null; return; } endRoom(); panel('host', NET_MSG[e]); };
   try {
-    const stop = await openRoom((code) => { if (my === attempt && room) { room.code = code; panel('host'); } }, (w) => { if (my === attempt) welcome(w); else w.close(); }, fail);
+    const stop = await openRoom(MODES[settings.mode as ModeId].size - 1, (code) => { if (my === attempt && room && room.code !== code) { room.code = code; if (!game) panel('host'); } }, (w) => { if (my === attempt) welcome(w); else w.close(); }, fail);
     if (my !== attempt) stop(); else room = { code: room?.code ?? '', stop };
   } catch { fail('rede'); }
 }
-/** Anfitrião: confere a versão do convidado e começa a partida. */
+/** Anfitrião: confere a versão do convidado e o põe na partida, começando uma se ainda não houver. */
 function welcome(w: Wire): void {
-  const t = setTimeout(() => { w.close(); void host(); }, 10000);
-  w.onclose = () => { clearTimeout(t); void host(); };
+  const duel = MODES[settings.mode as ModeId].size === 2, back = () => { if (duel) void host(); }, t = setTimeout(() => { w.close(); back(); }, 10000);
+  w.onclose = () => { clearTimeout(t); back(); };
   w.onmsg = (s) => {
     const m = unpack<ToHost>(s); if (m?.t !== 'hi') return; clearTimeout(t);
-    if (m.v !== NET_VERSION) { w.rel(pack({ t: 'no', why: 'versao' })); w.onclose = () => {}; w.close(); panel('host', NET_MSG.versao); return; }
-    room = null; start(new LocalSession(getMap(settings.map), settings.mode as ModeId, { name: cleanName(settings.name), economy: settings.economy, guest: { name: cleanName(m.name), wire: w } }));
+    if (m.v !== NET_VERSION) { w.rel(pack({ t: 'no', why: 'versao' })); w.onclose = () => {}; w.close(); if (!game) panel('host', NET_MSG.versao); return; }
+    const guest = { name: cleanName(m.name), wire: w }; if (duel) { room = null; start(local({ guest })); return; }
+    if (!game) start(local({ room: true }));
+    const g = game!.s; if (!(g instanceof LocalSession) || g.full) { w.rel(pack({ t: 'no', why: 'cheia' })); w.onclose = () => {}; w.close(); return; }
+    g.join(guest.name, w); game!.note(`${guest.name} entrou`);
   };
 }
 async function join(raw: string): Promise<void> {
@@ -130,17 +140,20 @@ function start(s: Session): void {
     if (e.k === 'over') setTimeout(() => { if (game?.s === s && s.snap.m.phase === 'over') { document.exitPointerLock(); panel('over'); } }, 1600);
     if (e.k === 'phase' && e.phase === 'post' && open === 'buy') close();
     if (e.k === 'phase' && e.phase === 'freeze' && open === 'over') { asked = false; close(); void lock(); }
-  });
+  }, apply);
   menu.hidden = true; hudEl.hidden = false; close(); void lock(); (window as unknown as { rixa: Game }).rixa = game;
   if (s.online) { sound.tone('go'); if (!clock) { clock = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)'], { type: 'text/javascript' }))); clock.onmessage = () => { if (document.hidden && game?.s.online) { const t = performance.now(); game.pump((t - last) / 1000); last = t; } }; } }
 }
-function quit(): void { game?.dispose(); game = null; clock?.terminate(); clock = null; hudEl.hidden = true; menu.hidden = false; close(); drawMenu(); if (locked()) document.exitPointerLock(); }
+function quit(): void { endRoom(); game?.dispose(); game = null; clock?.terminate(); clock = null; hudEl.hidden = true; menu.hidden = false; close(); drawMenu(); if (locked()) document.exitPointerLock(); }
 function close(): void { open = ''; overlay.hidden = true; overlay.className = ''; overlay.innerHTML = ''; if (game) game.paused = false; }
 
 const CONTROLS = [['Mover', 'W A S D'], ['Andar sem barulho', 'Shift'], ['Agachar', 'Ctrl ou C'], ['Pular', 'Espaço'], ['Atirar', 'Botão esquerdo'], ['Luneta, rajada, silenciador', 'Botão direito'], ['Recarregar', 'R'], ['Plantar, desarmar, pegar', 'E'], ['Trocar arma', '1 a 5, Q ou roda'], ['Arremesso fraco ou médio', 'Botão direito ou os dois'], ['Loja', 'B'], ['Largar arma', 'G'], ['Olhar a arma', 'F'], ['Placar', 'Tab'], ['Granadas', '6 explosiva, 7 luz, 8 fumaça, 9 chamariz, 0 fogo']];
 function board(): string {
-  const g = game!, net = !!g.s.online;
-  return `<table><thead><tr><th>Jogador</th><th>Elim.</th><th>Mortes</th>${net ? '<th>Ping</th>' : ''}</tr></thead><tbody>${g.snap.players.map((p) => `<tr><td>${esc(p.name)}${p.bot ? ' (bot)' : ''}, ${TEAM_NAME[p.team]}</td><td>${p.kills}</td><td>${p.deaths}</td>${net ? `<td>${p.ping ? `${p.ping} ms` : 'anfitrião'}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+  const g = game!, net = !!g.s.online, big = g.s.mode.size > 2, row = (l: typeof g.snap.players) => l.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths).map((p) => `<tr class="${p.id === g.me.id ? 'me' : ''}"><td>${esc(p.name)}${p.bot ? ' (bot)' : ''}${big ? '' : `, ${TEAM_NAME[p.team]}`}</td><td>${p.kills}</td><td>${p.deaths}</td>${net ? `<td>${p.bot ? '' : p.ping ? `${p.ping} ms` : 'anfitrião'}</td>` : ''}</tr>`).join('');
+  const code = room?.code && g.s.online === 'host' ? `<p>Código da sala: <b>${room.code}</b></p>` : '', head = `<thead><tr><th>Jogador</th><th>Elim.</th><th>Mortes</th>${net ? '<th>Ping</th>' : ''}</tr></thead>`;
+  if (g.train) { const t = g.train; return `<p>${t.kills} eliminações, ${t.heads} na cabeça. ${t.hits} acertos em ${t.shots} tiros.</p>`; }
+  if (!big) return `<table>${head}<tbody>${row([...g.snap.players])}</tbody></table>`;
+  return `${code}<div class="teams">${[g.me.team, 1 - g.me.team].map((t) => `<section><h3 class="t${t}">${TEAM_NAME[t]}, ${g.snap.m.score[t]}</h3><table>${head}<tbody>${row(g.snap.players.filter((p) => p.team === t))}</tbody></table></section>`).join('')}</div>`;
 }
 const roomLink = (code: string): string => { const u = new URL(location.href); u.hash = ''; u.searchParams.set('sala', code); return u.href; };
 /** Imagem do que está na tela agora, para o fundo da prévia da mira. */
@@ -151,17 +164,17 @@ function shot(): string {
 
 function panel(k: Panel, err = '', value = '', busy = false): void {
   open = k; overlay.hidden = false; overlay.className = k === 'settings' ? 'side' : ''; if (game) { game.releaseAll(); game.paused = k === 'pause' || k === 'settings'; }
-  if (k === 'pause') overlay.innerHTML = `<div class="panel" role="dialog" aria-label="Pausa"><h2>${game!.s.online ? 'A partida continua' : 'Pausa'}</h2><button class="play" data-do="resume">Voltar ao jogo</button><div class="row"><button class="ghost" data-do="settings">Ajustes</button><button class="ghost" data-do="quit">Sair da partida</button></div><div class="keys">${CONTROLS.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div></div>`;
+  if (k === 'pause') overlay.innerHTML = `<div class="panel" role="dialog" aria-label="Pausa"><h2>${game!.s.online ? 'A partida continua' : 'Pausa'}</h2><button class="play" data-do="resume">Voltar ao jogo</button><div class="row"><button class="ghost" data-do="settings">Ajustes</button><button class="ghost" data-do="quit">Sair da partida</button></div>${room?.code ? `<div class="row invite"><span>Sala <b id="code">${room.code}</b></span><button class="ghost" data-do="copy">Copiar código</button><button class="ghost" data-do="link">Copiar link</button></div>` : ''}<div class="keys">${CONTROLS.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div></div>`;
   else if (k === 'over') {
-    const g = game!, m = g.snap.m, t = g.me.team, won = m.winner === t, d = m.winner < 0, gone = !!g.s.closed, foe = m.again.some((i) => i !== g.me.id);
-    overlay.innerHTML = `<div class="panel" role="dialog" aria-label="Fim de partida"><h2>${d ? 'Empate' : won ? 'Vitória' : 'Derrota'}, ${m.score[t]} a ${m.score[1 - t]}</h2>${board()}<p class="note" role="status">${gone ? 'O adversário saiu da sala. ' : foe && !asked ? 'O adversário quer revanche. ' : ''}Dano causado: ${g.me.damage}. Eliminações na cabeça: ${g.me.hsKills}.</p>${gone ? '' : `<button class="play" data-do="again" ${asked ? 'disabled' : ''}>${asked ? 'Esperando o adversário' : g.s.online ? 'Revanche' : 'Jogar de novo'}</button>`}<button class="ghost" data-do="quit" style="text-align:center">Voltar ao menu</button></div>`;
+    const g = game!, m = g.snap.m, t = g.me.team, won = m.winner === t, d = m.winner < 0, gone = !!g.s.closed, foe = m.again.some((i) => i !== g.me.id), big = g.s.mode.size > 2;
+    overlay.innerHTML = `<div class="panel ${big ? 'wide' : ''}" role="dialog" aria-label="Fim de partida"><h2>${d ? 'Empate' : won ? 'Vitória' : 'Derrota'}, ${m.score[t]} a ${m.score[1 - t]}</h2>${board()}<p class="note" role="status">${gone ? 'O adversário saiu da sala. ' : foe && !asked ? 'O adversário quer revanche. ' : ''}Dano causado: ${g.me.damage}. Eliminações na cabeça: ${g.me.hsKills}.</p>${gone ? '' : `<button class="play" data-do="again" ${asked ? 'disabled' : ''}>${asked ? 'Esperando o adversário' : g.s.online && !big ? 'Revanche' : 'Jogar de novo'}</button>`}<button class="ghost" data-do="quit" style="text-align:center">Voltar ao menu</button></div>`;
   } else if (k === 'left') overlay.innerHTML = '<div class="panel" role="alertdialog" aria-label="Conexão perdida"><h2>Conexão perdida</h2><p>O anfitrião saiu ou a internet de um dos dois caiu.</p><button class="play" data-do="quit">Voltar ao menu</button></div>';
-  else if (k === 'tab') overlay.innerHTML = `<div class="panel"><h2>${game!.s.mode.name} em ${game!.s.map.name}</h2>${board()}</div>`;
+  else if (k === 'tab') overlay.innerHTML = `<div class="panel ${game!.s.mode.size > 2 ? 'wide' : ''}"><h2>${game!.s.mode.name} em ${game!.s.map.name}</h2>${board()}</div>`;
   else if (k === 'buy') shop();
   else if (k === 'settings') overlay.innerHTML = optionsHtml(shot);
   else if (k === 'host') {
-    const c = room?.code ?? '';
-    overlay.innerHTML = `<div class="panel room" role="dialog" aria-label="Sala criada"><h2>Sua sala</h2>${err ? `<p class="err" role="alert">${err}</p><button class="play" data-do="host">Tentar de novo</button>` : c ? `<p>Passe este código. Seu adversário digita em “Entrar em uma sala”.</p><div class="code" id="code">${c}</div><div class="row"><button class="ghost" data-do="copy">Copiar código</button><button class="ghost" data-do="link">Copiar link</button></div><p role="status">Esperando o adversário. Modo ${MODES[settings.mode as ModeId].name}, mapa ${getMap(settings.map).name}.</p>` : '<p role="status">Criando a sala…</p>'}<button class="ghost" data-do="cancel" style="text-align:center">${err ? 'Voltar' : 'Cancelar'}</button></div>`;
+    const c = room?.code ?? '', big = MODES[settings.mode as ModeId].size > 2;
+    overlay.innerHTML = `<div class="panel room" role="dialog" aria-label="Sala criada"><h2>Sua sala</h2>${err ? `<p class="err" role="alert">${err}</p><button class="play" data-do="host">Tentar de novo</button>` : c ? `<p>Passe este código. ${big ? 'Seus amigos digitam' : 'Seu adversário digita'} em “Entrar em uma sala”.</p><div class="code" id="code">${c}</div><div class="row"><button class="ghost" data-do="copy">Copiar código</button><button class="ghost" data-do="link">Copiar link</button></div><p role="status">${big ? 'Pode começar agora: quem chegar depois entra no lugar de um bot.' : 'Esperando o adversário.'} Modo ${MODES[settings.mode as ModeId].name}, mapa ${getMap(settings.map).name}.</p>${big ? '<button class="play" data-do="begin">Começar a partida</button>' : ''}` : '<p role="status">Criando a sala…</p>'}<button class="ghost" data-do="cancel" style="text-align:center">${err ? 'Voltar' : 'Cancelar'}</button></div>`;
   } else if (k === 'join') {
     overlay.innerHTML = `<form class="panel room" id="join" role="dialog" aria-label="Entrar em uma sala"><h2>Entrar em uma sala</h2><label for="codigo">Código da sala</label><input id="codigo" name="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC23" value="${esc(value)}" ${busy ? 'disabled' : ''}><p class="err" role="alert">${err}</p><button class="play" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Conectando…' : 'Entrar'}</button><button class="ghost" type="button" data-do="cancel" style="text-align:center">Cancelar</button></form>`;
     if (!busy) { const i = $<HTMLInputElement>('#codigo'); i.focus(); i.select(); }
@@ -198,9 +211,10 @@ overlay.addEventListener('click', (ev) => {
     case 'resume': close(); void lock(); break;
     case 'settings': panel('settings'); break;
     case 'quit': quit(); break;
-    case 'again': if (game!.s.online) { asked = true; game!.act({ a: 'rematch' }); panel('over'); } else { game!.act({ a: 'rematch' }); close(); void lock(); } break;
+    case 'again': if (game!.s.online) { asked = true; panel('over'); game!.act({ a: 'rematch' }); } else { game!.act({ a: 'rematch' }); close(); void lock(); } break;
     case 'back': save(); if (game) panel('pause'); else { close(); drawMenu(); } break;
     case 'host': void host(); break;
+    case 'begin': start(local({ room: true })); break;
     case 'cancel': endRoom(); close(); break;
     case 'copy': void copyText(b, room?.code ?? ''); break;
     case 'link': void copyText(b, roomLink(room?.code ?? '')); break;

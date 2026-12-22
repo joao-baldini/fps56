@@ -75,9 +75,15 @@ function props(list: Prop[]): THREE.Group {
     const { x, y, z } = p;
     if (p.type === 'palm') { for (let i = 0; i < 7; i++) k.rod([x + i * i * 0.012, y + i * 0.85, z], [x + (i + 1) ** 2 * 0.012, y + (i + 1) * 0.85, z], 0.2 - i * 0.012, 0.16 - i * 0.012, i % 2 ? 0x8b6a45 : 0x9a7750); leafFan(11, 2.7, 0, 1.7).forEach((q) => leaf.push(q.toNonIndexed().translate(x + 0.59, y + 5.9, z))); }
     else if (p.type === 'tree') { const cs = [0x4f8a3e, 0x67a24c, 0x3f7635]; for (let i = 0; i < 9; i++) k.ball(0.75 + r() * 0.35, [x + (r() - 0.5) * 1.7, y + 3.3 + r() * 1.3, z + (r() - 0.5) * 1.7], cs[i % 3], [1, 0.82, 1], 'matte', 9); }
-    else if (p.type === 'awning') { const d = Math.cos(p.rot), c = p.color ?? 0xc4553a; for (let i = 0; i < 6; i++) k.box(1.3, 0.05, 0.5, [x + d * 0.62, y, z - 1.25 + i * 0.5], i % 2 ? 0xf0e4cc : c, 'matte', [0, 0, -0.32 * d]); k.box(0.7, 1, 0.9, [x - d * 0.28, y - 1.1, z], 0x5a6e78); }
+    else if (p.type === 'awning') { const d = Math.cos(p.rot), c = p.color ?? 0xc4553a; for (let i = 0; i < 6; i++) k.box(1.3, 0.05, 0.5, [x + d * 0.62, y, z - 1.25 + i * 0.5], i % 2 ? 0xf0e4cc : c, 'matte', [0, 0, -0.32 * d]); }
     else if (p.type === 'fountain') { k.rod([x, y - 0.12, z], [x, y - 0.02, z], 1.85, 1.85, 0x6fc3cf, 'metal', 24).ball(0.8, [x, y + 1.75, z], 0xe9e3d6, [1, 0.3, 1]).rod([x, y + 1.9, z], [x, y + 2.05, z], 0.62, 0.62, 0x6fc3cf, 'metal', 18); }
     else if (p.type === 'lamp') { k.rod([x, y, z], [x, y + 6, z], 0.09, 0.06, 0x3b4248, 'metal').box(1, 0.12, 0.3, [x + 0.4, y + 6, z], 0x3b4248, 'metal').box(0.7, 0.04, 0.22, [x + 0.45, y + 5.92, z], 0xfff1c9, 'glow'); }
+    else if (p.type === 'window' || p.type === 'door') {
+      // moldura, vidro e folhas; `rot` gira a peça para fora da parede
+      const door = p.type === 'door', c = p.color ?? 0x3d7f8a, sn = Math.sin(p.rot), cs = Math.cos(p.rot), at = (a: number, h: number, out: number): [number, number, number] => [x + a * cs + out * sn, y + h, z - a * sn + out * cs], put = (w: number, h: number, d: number, a: number, b: number, out: number, col: number, f: 'matte' | 'metal' = 'matte') => k.box(w, h, d, at(a, b, out), col, f, [0, p.rot, 0]);
+      if (door) { put(1.5, 2.5, 0.1, 0, 1.25, 0.03, 0xe6dcc8); put(1.2, 2.3, 0.1, 0, 1.15, 0.06, c); for (const a of [-0.28, 0.28]) { put(0.42, 0.85, 0.05, a, 1.68, 0.11, c); put(0.42, 0.7, 0.05, a, 0.6, 0.11, c); } put(0.06, 0.16, 0.08, 0.48, 1.1, 0.13, 0xd9c27a, 'metal'); }
+      else { put(1.3, 1.6, 0.1, 0, 0, 0.03, 0xe6dcc8); put(1.02, 1.32, 0.06, 0, 0, 0.07, 0x26343c); put(0.06, 1.32, 0.05, 0, 0, 0.1, 0xe6dcc8); put(1.02, 0.06, 0.05, 0, 0.1, 0.1, 0xe6dcc8); put(1.5, 0.1, 0.24, 0, -0.84, 0.1, 0xe6dcc8); for (const a of [-0.86, 0.86]) put(0.4, 1.4, 0.06, a, 0, 0.06, c); }
+    }
     else if (p.type === 'crane') { const c = 0xd2572e; for (const a of [-9, 9]) for (const b of [-4, 4]) k.box(1, 26, 1, [x + a, 12, z + b], c); k.box(20, 1.4, 1.4, [x, 24, z + 4], c).box(20, 1.4, 1.4, [x, 24, z - 4], c).box(2.4, 2.2, 62, [x, 27, z + 6], c).box(1, 13, 1, [x, 33, z], c).box(5, 4, 6, [x, 29, z - 12], 0xe9e5da).rod([x, 27, z + 14], [x, 12, z + 14], 0.1, 0.1, 0x33383d).box(6, 2.5, 2.4, [x, 11, z + 14], 0x2f6f9f); }
   }
   const g = k.build(); g.traverse((o) => { o.receiveShadow = true; });

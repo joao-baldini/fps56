@@ -1,13 +1,15 @@
 # RIXA
 
-FPS tático 1v1 de navegador, no espírito do CS:GO.
+FPS tático de navegador, no espírito do CS:GO.
 
 **Jogar:** https://joao-baldini.github.io/fps56/
 
 - **1v1 online:** um jogador cria a sala, o outro digita o código em "Entrar em uma sala".
-- **Contra bot:** quatro dificuldades.
-- **Modos:** Duelo, Bomba, Mata-mata e Corrida Armada. Colete, capacete e loja são grátis; dá para ligar a economia no menu.
-- **Mapas:** Poeira, Porto, Jardim e Ringue.
+- **Mata-mata para 12:** 6 contra 6. Crie a sala e passe o código; quem entra ocupa o lugar de um bot, mesmo com a partida andando.
+- **Contra bots:** quatro dificuldades.
+- **Treino:** alvos parados ou em movimento e painéis na parede para ajustar mira, arma na tela e regras. Tem desafio de 60 segundos.
+- **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada e Treino. Colete, capacete e loja são grátis; dá para ligar a economia no menu.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, combate e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
@@ -29,7 +31,9 @@ npm run dev
 | Quero | Arquivo |
 | --- | --- |
 | Ajustar uma arma | `src/shared/weapons.ts` |
-| Criar um mapa | `src/shared/maps/index.ts` |
+| Criar um mapa 1v1 | `src/shared/maps/index.ts` |
+| Criar um mapa grande | `src/shared/maps/big.ts`, desenhado em texto |
+| Mudar o treino | `src/shared/train.ts` e `src/client/trainer.ts` |
 | Criar um modo | `src/shared/modes.ts` e `src/shared/match.ts` |
 | Mudar o movimento | `src/shared/move.ts` e `src/shared/cs-movement/` |
 | Mudar as granadas | `src/shared/nades.ts` |
@@ -42,10 +46,11 @@ npm run dev
 
 ## Como o online funciona
 
-Os dois navegadores se ligam direto, por WebRTC. Quem cria a sala roda a partida; o convidado prevê o próprio movimento e os tiros dele são conferidos no instante que ele via. O servidor público do [PeerJS](https://peerjs.com) só apresenta um ao outro pelo código.
+Cada convidado se liga direto ao navegador de quem criou a sala, por WebRTC. O anfitrião roda a partida; o convidado prevê o próprio movimento e os tiros dele são conferidos no instante que ele via. O servidor público do [PeerJS](https://peerjs.com) só apresenta os dois lados pelo código.
 
 - Os jogadores ficam sabendo o IP um do outro, como em qualquer ligação direta. Jogue com quem você conhece.
 - Redes com firewall rígido podem impedir a conexão.
+- No mata-mata, a internet de envio do anfitrião atende todos os convidados. Se ele sair, a partida acaba.
 - O anfitrião joga sem atraso, e não há proteção contra trapaça da parte dele.
 - `?peer=host:porta` usa um servidor PeerJS próprio.
 

@@ -7,6 +7,7 @@ import { World } from './world.ts';
 import { newMove } from './move.ts';
 import { stepNade, throwNade, type Box, type NadeBody } from './nades.ts';
 import type { GameMap, Spawn } from './maps/builder.ts';
+import { TRAIN, targetSpot, type TrainOpts } from './train.ts';
 import { MODES, type ModeDef, type ModeId } from './modes.ts';
 import {
   activeGun, activeId, bestSlot, equip, eyePos, makeGun, newPlayer, selectSlot, stepPlayer,
@@ -96,6 +97,8 @@ export class Match {
   heard: Noise[] = [];
   reports: Report[] = [];
   winner = -1;
+  /** Só no treino. */
+  train: TrainOpts = { ...TRAIN };
   private nextId = 1;
   private rand: () => number;
 
@@ -120,7 +123,7 @@ export class Match {
       pref: { guns: ['ak47', 'deagle'], nades: [], zeus: false }, ping: 0, stride: 0, brain, outbox: [],
     };
     this.clients.set(id, c);
-    if (this.clients.size >= 2 && this.phase === 'wait') this.begin();
+    if (this.phase !== 'wait') { if (!this.mode.rounds && this.phase !== 'over') this.spawnDm(c); } else if (this.clients.size >= Math.min(2, this.mode.size)) this.begin();
     return c;
   }
 
@@ -219,10 +222,12 @@ export class Match {
 
   private spawnDm(c: Client): void {
     const p = c.p;
-    const foes = [...this.clients.values()].filter((o) => o !== c && o.p.alive);
+    if (this.mode.train && c.brain) { this.spawnTarget(c); return; }
+    const near = [...this.clients.values()].filter((o) => o !== c && o.p.alive), foes = near.filter((o) => o.p.team !== p.team);
     let best = this.map.dmSpawns[0], bs = -Infinity;
     for (const s of this.map.dmSpawns) {
-      let sc = this.rand() * 6;
+      let sc = this.rand() * 12;
+      if (near.some((o) => dist2d(s, o.p.pos) < 2)) sc -= 500;
       for (const f of foes) {
         sc += Math.min(30, dist2d(s, f.p.pos));
         if (this.world.clear(v3(s.x, s.y + 1.6, s.z), eyePos(f.p))) sc -= 40;
@@ -235,6 +240,16 @@ export class Match {
     c.protUntil = this.time + 1.2;
     c.brain?.onRound?.(this, c);
   }
+
+  /** Alvo do treino: aparece em outro ponto do arco escolhido, sem proteção. */
+  private spawnTarget(c: Client): void {
+    const p = c.p, o = this.train, s = targetSpot(this.world, o, [...this.clients.values()].filter((q) => q !== c && q.p.alive).map((q) => q.p.pos), this.rand);
+    p.guns = [makeGun('ak47'), null]; p.nades = noNades(); p.armor = o.armor ? 100 : 0; p.helmet = o.armor;
+    this.place(c, { ...s.pos, yaw: s.yaw }); p.slot = 1; equip(p); c.protUntil = 0; c.brain?.onRound?.(this, c);
+  }
+
+  /** Reposiciona todos os alvos, quando as regras do treino mudam. */
+  retarget(): void { for (const c of this.clients.values()) if (c.brain && c.p.alive) this.spawnTarget(c); }
 
   private giveLadder(p: PlayerState): void {
     const w = WEAPONS[GUN_LADDER[Math.min(p.level, GUN_LADDER.length - 1)]];
@@ -340,7 +355,8 @@ export class Match {
     } else if (v.a === 'rematch') {
       if (this.phase !== 'over' || this.clients.size < 2) return;
       this.rematch.add(id);
-      if ([...this.clients.values()].every((o) => o.brain || this.rematch.has(o.p.id))) this.begin();
+      // com muita gente ninguém espera todos: o primeiro pedido recomeça
+      if (this.mode.size > 2 || [...this.clients.values()].every((o) => o.brain || this.rematch.has(o.p.id))) this.begin();
     } else if (v.a === 'chat') {
       const text = String(v.text).slice(0, 120).trim();
       if (text) this.emit({ k: 'chat', p: id, text });
@@ -385,7 +401,8 @@ export class Match {
   private fire(c: Client, s: Shot, rt: number): void {
     const p = c.p, w = s.weapon;
     c.protUntil = 0;
-    const quiet = !!w.silenced && !activeGun(p)?.alt;
+    const quiet = !!w.silenced && !activeGun(p)?.alt, g = activeGun(p);
+    if (this.mode.train && this.train.ammo && g) g.mag = w.mag;
     this.noise(p.pos, quiet ? 24 : 70, p.id, 'shot');
     const targets = this.foes(c).map((o) => ({ id: o.p.id, pose: this.poseAt(o, rt) }));
     const acc = new Map<number, { dmg: number; hs: boolean; wall: boolean; pos: Vec3; dir: Vec3; part: Part; ar: number }>();
@@ -406,6 +423,7 @@ export class Match {
     const p = v.p;
     if (!p.alive || dmg <= 0 || this.time < v.protUntil || this.phase === 'freeze') return;
     if (this.phase === 'over') return;
+    if (this.mode.train && (!v.brain || (this.train.head && !o.hs && w !== 'knife'))) return;
     const real = Math.min(p.hp, dmg);
     const hadArmor = p.armor > 0;
     p.hp -= real; p.armor = Math.max(0, p.armor - ar);
@@ -443,8 +461,9 @@ export class Match {
       a.p.kills++; if (o.hs) a.p.hsKills++;
       if (this.mode.rounds) this.pay(a.p, wp?.reward ?? 300);
       if (this.mode.dm) {
+        if (this.phase === 'live') this.score[a.p.team]++;
         a.p.hp = Math.min(100, a.p.hp + 50); a.p.armor = 100; a.p.helmet = true;
-        this.refill(a.p);
+        if (!this.mode.train) this.refill(a.p);
       }
       if (this.mode.ladder) {
         a.p.level++; a.p.hp = 100; a.p.armor = 100; a.p.helmet = true;
@@ -456,10 +475,7 @@ export class Match {
     }
     if (!this.mode.rounds) {
       v.respawnAt = this.time + this.mode.respawn;
-      for (const t of [0, 1]) {
-        const mine = [...this.clients.values()].filter((c) => c.p.team === t);
-        this.score[t] = this.mode.ladder ? Math.max(0, ...mine.map((c) => c.p.level)) : mine.reduce((s, c) => s + c.p.kills, 0);
-      }
+      if (this.mode.ladder) for (const t of [0, 1]) this.score[t] = Math.max(0, ...[...this.clients.values()].filter((c) => c.p.team === t).map((c) => c.p.level));
       if (this.mode.dm) for (const t of [0, 1]) if (this.score[t] >= this.target && this.phase === 'live') this.finish(t, 'target');
       return;
     }
@@ -670,7 +686,7 @@ export class Match {
       frozen: this.phase === 'freeze' || this.phase === 'wait' || this.phase === 'over',
       locked: this.act?.pid === p.id,
       infiniteReserve: !this.mode.rounds,
-      others: [...this.clients.values()].filter((o) => o !== c && o.p.alive).map((o) => o.p),
+      others: [...this.clients.values()].filter((o) => o !== c && o.p.alive && (!this.mode.dm || o.p.team !== p.team)).map((o) => o.p),
       onShot: (_, s) => this.fire(c, s, cmd.rt),
       onKnife: (_, heavy, fresh) => this.knife(c, heavy, fresh, cmd.rt),
       onThrow: (_, k, str) => this.throwNade(c, k, str),
