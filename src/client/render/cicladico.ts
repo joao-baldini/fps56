@@ -116,7 +116,8 @@ export function cyclades(world: World): THREE.Group {
     village(-2360, -760, -560, [[0, 0, 9.2], [-230, 60, 7.4], [170, -120, 8], [-60, -230, 6.2], [-330, -160, 5.4]], 11);
     // mirante da base TR
     parapet(at(792, 704, -250), at(1000, 704, -250), 1.6);
-    const a = at(470, 950, -272), b = at(783, 722, 71); k.box(b[0] - a[0], b[1] - a[1], b[2] - a[2], [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], WHITE);
+    // fundos da casa da TV: só por fora das paredes, porque o corredor para o B passa por dentro
+    for (const [x0, x1, y0, y1, h0, h1] of [[680, 783, 722, 950, -272, 71], [470, 680, 912, 950, -272, 71], [470, 680, 722, 912, 30, 71]]) { const a = at(x0, y1, h0), b = at(x1, y0, h1); k.box(b[0] - a[0], b[1] - a[1], b[2] - a[2], [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], WHITE); }
     village(980, 1500, -520, [[-60, 0, 8], [220, 140, 9.4], [500, -60, 7.2], [760, 160, 8.2], [120, 420, 11], [430, 460, 12.4]], 7); church(700, 1560, -560, 1.05, 10.5);
     plants();
     // ilhas, vilas e barcos
