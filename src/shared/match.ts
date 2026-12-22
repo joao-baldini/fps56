@@ -1,3 +1,4 @@
+import { PRO_TEAMS } from './skills.ts';
 import { DT, TICK_RATE, MAX_MONEY, Btn, HULL, STAND_H, CROUCH_H, RUN_SPEED, U } from './constants.ts';
 import { type Vec3, v3, clone, dist, dist2d, dirFrom, dot, lerpV, lerpAngle, lerp, mad, normalize, rng, scale, sub, len, len2d, clamp } from './math.ts';
 import { KNIFE_IDS, knifeId } from './knives.ts';
@@ -10,7 +11,7 @@ import type { GameMap, Spawn } from './maps/builder.ts';
 import { TRAIN, targetSpot, type TrainOpts } from './train.ts';
 import { MODES, type ModeDef, type ModeId } from './modes.ts';
 import {
-  activeGun, activeId, bestSlot, equip, eyePos, makeGun, newPlayer, selectSlot, stepPlayer,
+  C4_SLOT, activeGun, activeId, bestSlot, equip, eyePos, makeGun, newPlayer, selectSlot, stepPlayer,
   type Cmd, type Gun, type PlayerState, type Shot, type StepCtx,
 } from './player.ts';
 import type {
@@ -106,6 +107,19 @@ export class Match {
   /** Sala aberta: equipe vazia volta a esperar gente em vez de encerrar a partida. */
   hold = false;
   private nextId = 1;
+  private chatAt = new Map<number, number>();
+  private chatter: () => number;
+  private reply: {p:number; at:number; text:string} | null = null;
+  private droppedBy = -1;
+  private recoverAt = 0;
+  readonly planSeed: number;
+  private lineups: string[][] = [];
+
+  private teammate(team:number): string {
+    const taken = new Set([...this.clients.values()].filter(c=>c.p.team===team).map(c=>c.p.name));
+    return this.lineups[team].find(name=>!taken.has(name)) ?? 'Reserva '+this.nextId;
+  }
+
   private rand: () => number;
 
   constructor(o: MatchOpts) {
@@ -114,7 +128,14 @@ export class Match {
     this.mode = MODES[o.mode];
     this.target = o.target ?? this.mode.target; this.slots = o.slots ?? [Math.ceil(this.mode.size / 2), Math.floor(this.mode.size / 2)];
     this.free = !this.mode.ladder && !(this.mode.rounds && o.economy);
+    this.planSeed = o.map.id === 'cais' ? (o.seed ?? 1) : 0;
     this.rand = rng(o.seed ?? 1);
+    this.chatter = rng((o.seed ?? 1) ^ 0x14ab);
+    if (this.mode.bomb) {
+      const draw = rng((o.seed ?? 1) ^ 0x5b17);
+      const teams = Object.values(PRO_TEAMS);
+      for (let i=0;i<2;i++) this.lineups.push(teams.splice(Math.floor(draw()*teams.length),1)[0]);
+    }
   }
 
   get time(): number { return this.tickN * DT; }
@@ -123,7 +144,7 @@ export class Match {
 
   addPlayer(name: string, team: number, brain?: Brain): Client {
     const id = this.nextId++;
-    const p = newPlayer(id, name, team, !!brain); if (brain) p.knife = KNIFE_IDS[Math.floor(this.rand() * KNIFE_IDS.length)];
+    const p = newPlayer(id, brain && this.mode.bomb ? this.teammate(team) : name, team, !!brain); if (brain) p.knife = KNIFE_IDS[Math.floor(this.rand() * KNIFE_IDS.length)];
     const c: Client = {
       p, queue: [], last: { seq: 0, b: 0, yaw: 0, pitch: 0, sel: '', rt: 0 }, credit: 0, hist: [], bought: [], respawnAt: 0, protUntil: 0, blindUntil: 0,
       pref: { guns: ['ak47', 'deagle'], nades: [], zeus: false }, ping: 0, stride: 0, brain, outbox: [],
@@ -139,6 +160,7 @@ export class Match {
     if (!c) return;
     if (c.p.alive && c.p.bomb) { c.p.bomb = false; if (this.phase === 'live') this.addDrop(null, v3(c.p.pos.x, c.p.pos.y + 0.5, c.p.pos.z)); }
     if (this.act?.pid === id) this.act = null;
+    this.chatAt.delete(id);
     this.clients.delete(id); this.bombFor();
     if (!c.brain) this.emit({ k: 'left', name: c.p.name });
     const left = [...this.clients.values()].filter((o) => o.p.team === c.p.team).length;
@@ -153,18 +175,20 @@ export class Match {
     if (!bot) { this.slots[to] = Math.max(this.slots[to], there.length + 1); }
     for (const o of bot ? [c, bot] : [c]) {
       const p = o.p; if (p.bomb) { p.bomb = false; if (this.phase === 'live') this.addDrop(null, v3(p.pos.x, p.pos.y + 0.5, p.pos.z)); }
-      if (this.act?.pid === p.id) this.act = null; p.team = 1 - p.team; p.guns = [null, null]; p.nades = noNades(); p.armor = 0; p.helmet = p.kit = p.zeus = false;
+      if (this.act?.pid === p.id) this.act = null; if (o.brain && this.mode.bomb) p.name = this.teammate(1-p.team);
+      p.team = 1 - p.team; p.guns = [null, null]; p.nades = noNades(); p.armor = 0; p.helmet = p.kit = p.zeus = false;
       if (this.mode.rounds) { p.alive = false; if (this.phase === 'freeze') this.enter(o); } else this.spawnDm(o);
     }
     this.bombFor(); this.emit({ k: 'team', p: c.p.id, team: to }); if (this.mode.rounds && this.phase === 'live') this.checkElim(); return true;
   }
   /** Na preparação, a bomba nunca fica sem dono. */
   private bombFor(): void {
-    if (!this.mode.bomb || this.phase !== 'freeze' || [...this.clients.values()].some((c) => c.p.bomb)) return;
+    if (!this.mode.bomb || this.phase !== 'freeze' || this.bomb.state === 'dropped' || [...this.clients.values()].some((c) => c.p.bomb)) return;
     const at = [...this.clients.values()].filter((c) => c.p.alive && this.side(c.p.team) === 0); if (at.length) { at[Math.floor(this.rand() * at.length)].p.bomb = true; this.bomb.state = 'carried'; }
   }
 
   begin(): void {
+    this.reply=null; this.chatAt.clear();
     this.score = [0, 0]; this.round = 0; this.sides = [0, 1]; this.lossStreak = [0, 0]; this.winner = -1;
     this.ready.clear(); this.rematch.clear(); this.reports = [];
     for (const { p } of this.clients.values()) {
@@ -238,6 +262,7 @@ export class Match {
     this.refill(p); this.place(c, this.seat(sd, c));
     p.slot = bestSlot(p); p.nade = ''; equip(p); p.bomb = false; c.bought = [];
     c.brain?.onRound?.(this, c);
+    if (this.free && c.brain && this.map.id==='cais') { this.outfit(c); p.slot=bestSlot(p); equip(p); }
   }
   /** Primeiro nascimento vago; com mais gente que lugares marcados, abre espaço ao lado deles. */
   private seat(sd: number, c: Client): Spawn {
@@ -380,10 +405,26 @@ export class Match {
   action(id: number, v: ClientAction): void {
     const c = this.clients.get(id);
     if (!c) return;
-    if (v.a === 'buy') this.buy(c, String(v.item));
+    if (v.a === 'chat') {
+      const text = v.text.slice(0,120).replace(/[\x00-\x1f\x7f]/g,' ').trim();
+      if (!text || !this.mode.bomb || (this.chatAt.get(id) ?? 0) > this.time) return;
+      this.chatAt.set(id,this.time+0.65);
+      this.emit({k:'chat',p:id,text});
+    } else if (v.a === 'buy') this.buy(c, String(v.item));
     else if (v.a === 'sell') this.sell(c, String(v.item));
     else if (v.a === 'knife') c.p.knife = knifeId(v.item);
-    else if (v.a === 'drop') {
+    else if (v.a === 'drop' || v.a === 'dropC4') {
+      const p = c.p;
+      if (v.a === 'dropC4' && !p.bomb) return;
+      if (p.alive && p.bomb && (v.a === 'dropC4' || p.slot === C4_SLOT) && (this.phase === 'live' || this.phase === 'freeze')) {
+        if (this.act?.pid === id) this.act = null;
+        p.bomb = p.using = false;
+        this.dropGun(p,null);
+        this.droppedBy = id; this.recoverAt = this.time+1;
+        p.slot = bestSlot(p); equip(p);
+        return;
+      }
+      if (v.a === 'dropC4') return;
       const g = activeGun(c.p);
       if (g && c.p.alive && c.p.slot === 1 && !this.mode.ladder) { this.dropGun(c.p, g); c.p.guns[0] = null; c.p.slot = bestSlot(c.p); equip(c.p); }
     } else if (v.a === 'ready') {
@@ -396,16 +437,13 @@ export class Match {
       // com muita gente ninguém espera todos: o primeiro pedido recomeça
       if (this.clients.size > 2 || [...this.clients.values()].every((o) => o.brain || this.rematch.has(o.p.id))) this.begin();
     } else if (v.a === 'team') this.switchTeam(id);
-    else if (v.a === 'chat') {
-      const text = String(v.text).slice(0, 120).trim();
-      if (text) this.emit({ k: 'chat', p: id, text });
-    }
+
   }
 
-  private dropGun(p: PlayerState, g: Gun): void {
+  private dropGun(p: PlayerState, g: Gun | null): void {
     const f = dirFrom(p.yaw, 0), o = v3(p.pos.x, p.pos.y + 0.8, p.pos.z);
     const fwd = this.world.sweep(o, mad(o, f, p.alive ? 1.4 : 0.5), 0.15, 0.1, 0.15);
-    this.addDrop({ ...g }, fwd.pos);
+    this.addDrop(g ? { ...g } : null, fwd.pos);
   }
 
   private addDrop(gun: Gun | null, at: Vec3): void {
@@ -486,6 +524,9 @@ export class Match {
 
   private kill(v: Client, a: Client | null, w: string, o: { hs?: boolean; wall?: boolean; pos: Vec3; dir: Vec3 }): void {
     const p = v.p, wp: WeaponDef | undefined = WEAPONS[w];
+    if (this.mode.bomb && v.brain && a && a.p.team!==p.team && !this.reply && this.chatter() < (a.brain ? 0.04 : o.hs ? 0.52 : 0.23)) {
+      this.reply = {p:p.id, at:this.time+0.7+this.chatter()*1.3, text: this.chatter()<0.65?'ns':o.hs?'que bala':'boa'};
+    }
     p.hp = 0; p.alive = false; p.deaths++; p.zoom = 0; p.vel = v3();
     const smoke = !!a && this.smoked(eyePos(a.p), v3(p.pos.x, p.pos.y + joints(p.crouch).chest, p.pos.z));
     this.emit({
@@ -680,14 +721,16 @@ export class Match {
     const a = this.act;
     if (a) {
       const c = this.clients.get(a.pid);
-      const ok = c?.p.alive && c.p.using && c.p.onGround && (a.type === 'plant' ? this.siteAt(c.p.pos) : dist(c.p.pos, this.bomb.pos) < 1.9);
+      const ok = c?.p.alive && c.p.using && c.p.onGround && (a.type === 'plant' ? c.p.bomb && this.siteAt(c.p.pos) : dist(c.p.pos, this.bomb.pos) < 1.9);
       if (!ok) this.act = null;
       else if (this.time >= a.end) {
         this.act = null;
         if (a.type === 'plant') {
           const f = dirFrom(c!.p.yaw, 0), at = mad(v3(c!.p.pos.x, c!.p.pos.y + 0.3, c!.p.pos.z), f, 0.35);
           const g = this.world.ground(at, 3);
-          c!.p.bomb = false; this.pay(c!.p, 300);
+          c!.p.bomb = false;
+          if (c!.p.slot === C4_SLOT) { c!.p.slot=bestSlot(c!.p); equip(c!.p); }
+          this.pay(c!.p, 300);
           this.bomb = { state: 'planted', pos: v3(g.pos.x, g.pos.y - 0.05, g.pos.z), site: this.siteAt(c!.p.pos), at: this.time, end: this.time + BOMB_TIME };
           this.emit({ k: 'planted', site: this.bomb.site, pos: this.bomb.pos });
         } else {
@@ -780,6 +823,7 @@ export class Match {
     for (const d of this.drops) {
       const k = dist(p.pos, d.pos);
       if (!d.gun) {
+        if (p.id === this.droppedBy && this.time < this.recoverAt) continue;
         if (k < 1 && this.side(p.team) === 0) { p.bomb = true; this.bomb.state = 'carried'; this.drops = this.drops.filter((x) => x !== d); this.emit({ k: 'pickup', p: p.id }); return; }
         continue;
       }
@@ -798,6 +842,11 @@ export class Match {
 
   tick(): void {
     this.tickN++;
+    if (this.reply && this.time >= this.reply.at) {
+      const { p, text } = this.reply;
+      if (this.clients.has(p)) this.emit({k:'chat',p,text});
+      this.reply = null;
+    }
     this.heard = this.noises; this.noises = [];
     for (const c of this.clients.values()) {
       if (c.brain) { this.stepClient(c, c.brain.think(this, c)); continue; }

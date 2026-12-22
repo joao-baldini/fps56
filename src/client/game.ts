@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Btn, DT, RUN_SPEED, VIEW_TRACK } from '../shared/constants.ts';
 import { angDiff, clamp, DEG, dirFrom, lerp, lerpAngle, len2d, mad, normalize, v3, type Vec3 } from '../shared/math.ts';
 import { traceBullet } from '../shared/combat.ts';
-import { activeWeapon, eyeHeight, type Cmd, type PlayerState } from '../shared/player.ts';
+import { C4_SLOT, activeWeapon, eyeHeight, type Cmd, type PlayerState } from '../shared/player.ts';
 import { NADES, WEAPONS } from '../shared/weapons.ts';
 import { MATS } from '../shared/materials.ts';
 import type { ClientAction, GameEvent, Snapshot } from '../shared/protocol.ts';
@@ -69,7 +69,12 @@ export class Game {
     else if (code === 'Digit0') this.sel = this.me.nades.inc ? 'inc' : 'molotov';
     else if (code === 'KeyQ') this.sel = 'last';
     else if (code === 'KeyF') this.vm.inspect();
-    else if (code === 'KeyG') this.act({ a: 'drop' });
+    else if (code === 'KeyG') {
+      // A ação confiável pode chegar antes do comando de seleção do convidado.
+      const bomb = this.me.bomb && (this.sel === '5' || this.me.slot === C4_SLOT);
+      if (bomb) this.sel = '';
+      this.act({ a: bomb ? 'dropC4' : 'drop' });
+    }
     else if (code === 'Enter') this.act({ a: 'ready' });
     else return false;
     return true;
@@ -83,7 +88,7 @@ export class Game {
     if (down) { this.held |= f; this.tap |= f; } else this.held &= ~f;
   }
   wheel(d: number): void {
-    const p = this.me, o = [p.guns[0] ? '1' : '', p.guns[1] ? '2' : '', '3', NADES.some((n) => p.nades[n]) ? '4' : ''].filter(Boolean), i = o.indexOf(String(p.slot));
+    const p = this.me, o = [p.guns[0] ? '1' : '', p.guns[1] ? '2' : '', '3', NADES.some((n) => p.nades[n]) ? '4' : '', p.bomb ? '5' : ''].filter(Boolean), i = o.indexOf(p.slot === C4_SLOT ? '5' : p.slot === 5 ? '3' : String(p.slot));
     this.sel = o[(i + (d > 0 ? 1 : o.length - 1)) % o.length];
   }
   look(mx: number, my: number): void {
@@ -140,7 +145,9 @@ export class Game {
       case 'knife': this.pup.get(e.p)?.c.stab(e.heavy); if (e.hit === 2) this.fx.impact(e.pos, v3(0, 1, 0), 'metal'); sound.click(e.hit === 1 ? 'stab' : e.hit ? 'mag' : 'swing', e.p === me ? undefined : e.pos); break;
       case 'spawn': if (e.p === me) { this.yaw = e.yaw; this.pitch = 0; this.killer = -1; this.s.prevMe = this.me; } break;
       case 'phase': if (e.phase === 'freeze') this.fx.clear(); if (e.phase === 'live') sound.tone('go'); break;
-      case 'planted': sound.tone('plant'); break;
+      case 'planting': sound.click('mag', pos(e.p)); break;
+      case 'defusing': sound.device(this.snap.m.bomb.pos, 'defuse'); break;
+      case 'planted': this.beep = 0.35; sound.tone('plant', e.pos); break;
       case 'round': case 'over': sound.tone(e.winner === this.me.team ? 'win' : 'lose'); break;
     }
   }
@@ -189,13 +196,16 @@ export class Game {
     for (const [i, u] of this.pup) if (!S.to.players.some((o) => o.id === i)) { this.scene.remove(u.c.root); this.pup.delete(i); }
    
     for (const o of S.to.players) {
-      let u = this.pup.get(o.id); if (!u) { u = { c: new Character(o.team), shots: o.shots, kick: 0, deadT: 9, deadDir: 1, stride: 0 }; this.pup.set(o.id, u); this.scene.add(u.c.root); }
+      let u = this.pup.get(o.id);
+      const uniform = S.mode.bomb ? m.sides[o.team] : o.team;
+      if (u && u.c.side !== uniform) { this.scene.remove(u.c.root); u = undefined; }
+      if (!u) { u = { c: new Character(uniform), shots: o.shots, kick: 0, deadT: 9, deadDir: 1, stride: 0 }; this.pup.set(o.id, u); this.scene.add(u.c.root); }
       const l = S.from.players.find((x) => x.id === o.id) ?? o, tp = Math.hypot(o.pos.x - l.pos.x, o.pos.z - l.pos.z) > 1.5 ? 1 : a;
       if (o.shots !== u.shots) { u.shots = o.shots; u.kick = 1; } u.kick *= Math.exp(-dt * 15); u.deadT += dt;
       u.c.root.visible = o.id !== me.id || (!me.alive && m.phase !== 'freeze');
       const at = v3(lerp(l.pos.x, o.pos.x, tp), lerp(l.pos.y, o.pos.y, tp), lerp(l.pos.z, o.pos.z, tp)); u.c.root.position.set(at.x, at.y, at.z);
       const v = len2d(o.vel), n = v > 0.1 ? normalize(v3(o.vel.x, 0, o.vel.z)) : v3(), cy = Math.cos(o.yaw), sy = Math.sin(o.yaw);
-      if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, weapon: o.w, knife: o.knife, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
+      if (u.c.root.visible) u.c.update({ yaw: lerpAngle(l.yaw, o.yaw, a), pitch: lerp(l.pitch, o.pitch, a), crouch: lerp(l.crouch, o.crouch, a), speed: v, moveX: n.x * cy - n.z * sy, moveZ: -n.x * sy - n.z * cy, ground: o.ground, weapon: o.bomb && o.using ? 'c4' : o.w, knife: o.knife, alt: o.alt, reloading: o.reloading, kick: u.kick, alive: o.alive, deadT: u.deadT, deadDir: u.deadDir }, dt);
       if (o.id === me.id || !o.alive) continue;
       if (o.ground && v > LOUD) { u.stride += v * dt; if (u.stride > 1.9 && !(this.paused && !S.online)) { u.stride = 0; this.foot(at, true); } }
       const h = v3(at.x, at.y + 1.4, at.z), d = normalize(v3(h.x - eye.x, h.y - eye.y, h.z - eye.z));
@@ -219,7 +229,7 @@ export class Game {
     });
     this.fx.setDecoys(to.decoys);
     this.bomb.visible = b.state === 'planted' || b.state === 'defused'; this.bomb.position.set(b.pos.x, b.pos.y, b.pos.z);
-    if (b.state === 'planted' && !(this.paused && !this.s.online)) { this.beep -= dt; if (this.beep <= 0) { this.beep = clamp((b.end - time) / 26, 0.11, 1); sound.tone('beep', b.pos); } }
+    if (b.state === 'planted' && !(this.paused && !this.s.online)) { this.beep -= dt; if (this.beep <= 0) { this.beep = clamp((b.end - time) / 26, 0.11, 1); sound.device(b.pos, b.end-time < 5 ? 'urgent' : 'pulse'); } }
   }
   private foot(at: Vec3, far: boolean): void {
     const h = this.s.world.ray(v3(at.x, at.y + 0.3, at.z), v3(0, -1, 0), 1)[0], m = h ? MATS[h.brush.mat].step : 'stone';

@@ -98,11 +98,12 @@ export class Squad {
   orders = new Map<number, Order>();
   buy: Buy = 'cheia'; awp = -1;
   private nav: Nav; private team: number; private r: () => number; private round = -1; private next = 0; private radioAt = 0;
+  private launch = 0;
   private stage: 'espalhar' | 'juntar' | 'entrar' | 'depois' = 'espalhar'; private stageAt = 0; private wait = 0; private site = 0; private lanes: number[] = []; private rush = false; private taste: number[] = []; private seenBy: number[] = [];
   private post = new Map<number, number>(); private spots: Spot[] = []; private retake = false; private plantAt: Vec3 | null = null; private dropAt = 0; private lost = 0; private strength = 0;
 
   static of(nav: Nav, m: Match, team: number): Squad { let s = store.get(m); if (!s) store.set(m, (s = new Map())); let q = s.get(team); if (!q) s.set(team, (q = new Squad(nav, m, team))); return q; }
-  private constructor(nav: Nav, m: Match, team: number) { this.nav = nav; this.team = team; this.tac = Tactics.of(nav, m); this.r = rng(m.tickN * 31 + team * 977 + 5 + Math.floor(m.map.solids.length)); this.taste = m.map.sites.map(() => 1); this.seenBy = m.map.sites.map(() => 1); }
+  private constructor(nav: Nav, m: Match, team: number) { this.nav = nav; this.team = team; this.tac = Tactics.of(nav, m); this.r = rng(m.planSeed + m.tickN * 31 + team * 977 + 5 + Math.floor(m.map.solids.length)); this.taste = m.map.sites.map(() => 1); this.seenBy = m.map.sites.map(() => 1); }
 
   private mates(m: Match): Client[] { return [...m.clients.values()].filter((c) => c.p.team === this.team && c.p.alive); }
   private bots(m: Match): Client[] { return this.mates(m).filter((c) => c.brain); }
@@ -144,6 +145,8 @@ export class Squad {
     const rich = this.bots(m).filter((c) => m.free || c.p.money >= 5800); this.awp = rich.length && this.r() < 0.7 ? this.pick(rich).p.id : -1;
     if (m.mode.bomb && this.tac.sites.length) {
       this.site = this.weigh(this.taste); this.rush = this.r() < (this.buy === 'eco' || this.buy === 'pistola' ? 0.4 : 0.2) || n < 3 && this.r() < 0.5;
+      this.launch = 0;
+      if (m.map.id === 'cais' && n >= 3) this.rush = m.round === 1 || this.r() < 0.76;
       this.lanes = this.choose(n); this.stage = this.rush || n < 3 ? 'juntar' : 'espalhar'; this.wait = 9 + this.r() * 14; this.stageAt = m.time + m.mode.freeze;
     }
   }
@@ -180,6 +183,30 @@ export class Squad {
       }
     }
     const s = sites[this.site], ent = this.lanes.map((i) => s.entries[i]).filter(Boolean); if (!ent.length) ent.push({ route: this.nav.route(all[0].p.pos, s.center) ?? [], stage: s.back, gate: this.nav.nearest(s.center)?.i ?? 0, watch: null });
+    if (this.stage === 'juntar' && m.map.id === 'cais' && this.rush && bots.length >= 2 && carrier?.brain) {
+      const side = s.center.x > 0 ? 1 : -1;
+      const point = (x:number,z:number) => v3(side*x,0,z);
+      const team = [...bots.filter(c=>c!==carrier), carrier];
+      const positions = [point(26,5),point(29,6),point(27,7.2),point(31,7.4),point(26,8.6)];
+      const stack = team.filter(c=>dist2d(c.p.pos,point(28,7))<5);
+      if (!this.launch && m.phase === 'live' && (stack.length === team.length || t-this.stageAt>18))
+        this.launch = t + 0.8;
+      if (!this.launch || t < this.launch + 3.25) {
+        const fire = this.launch && t >= this.launch;
+        team.forEach((c,i)=>{
+          const role = i%5;
+          const grenade = c===carrier ? {} : [
+            { smoke:point(18,-22) }, { fire:point(33,-20) },
+            { flash:point(30,-15) }, { smoke:point(19,-8) }, {}
+          ][role];
+          this.set(c,{kind:fire?'segurar':'juntar',key:'cais'+this.site+'-'+i+'-'+!!fire,
+            to:positions[role],look:[point(29,-17),point(24,-9)],site:this.site,...grenade});
+        });
+        return;
+      }
+      this.stage='entrar'; this.stageAt=t;
+      this.say(m,bots[0],'Entrando no '+m.map.sites[this.site].name,3);
+    }
     if (this.stage === 'juntar') {
       const here = bots.filter((c) => ent.some((e) => dist2d(e.stage, c.p.pos) < 6)).length;
       if (m.phase === 'live' && (here >= Math.ceil(bots.length * 0.75) || hurry && left < 26 || t - this.stageAt > (this.rush ? 14 : 24) || this.threat(m)[this.site] > 0 && here > 0 && t - this.stageAt > 4)) { this.stage = 'entrar'; this.stageAt = t; this.say(m, bots[0], `Entrando no ${m.map.sites[this.site].name}`, 3); }
@@ -187,13 +214,13 @@ export class Squad {
     }
     if (this.stage === 'entrar') {
       const th = this.threat(m), inside = all.some((c) => m.siteAt(c.p.pos));
-      this.plantAt ??= this.pick(s.plants); const spots = this.spots.length ? this.spots : (this.spots = this.tac.guard(this.plantAt, s.choke, this.r));
+      this.plantAt ??= m.map.id === 'cais' ? (s.center.x > 0 ? v3(25,0,-12.5) : v3(-28,0,-15.5)) : this.pick(s.plants); const spots = this.spots.length ? this.spots : (this.spots = this.tac.guard(this.plantAt, s.choke, this.r));
       const lead = bots.filter((c) => c !== carrier), check = s.holds.map((h) => h.pos), go = t - this.stageAt;
-      lead.forEach((c, i) => { const q = spots[i % Math.max(1, spots.length)]; this.set(c, { kind: 'ir', key: `entra${this.site}${i}`, to: q?.pos ?? s.center, look: [s.choke, s.back], check, site: this.site, ...this.opening(i, s, ent[i % ent.length]) }); });
+      lead.forEach((c, i) => { const q = spots[i % Math.max(1, spots.length)]; this.set(c, { kind: 'ir', key: `entra${this.site}${i}`, to: q?.pos ?? s.center, look: [s.choke, s.back], check, site: this.site, ...(this.launch ? {} : this.opening(i, s, ent[i % ent.length])) }); });
       // a bomba entra atrás dos primeiros
-      if (carrier?.brain) { if (go > 2.2 || lead.length < 2 || inside) this.set(carrier, { kind: 'plantar', key: `planta${this.site}`, to: this.plantAt, check, site: this.site }); else this.set(carrier, { kind: 'juntar', key: `junta${this.site}0`, to: ent[0].stage, via: ent[0].route, look: [this.nav.nodes[ent[0].gate].pos], site: this.site }); }
+      if (carrier?.brain) { if (go > (this.launch ? 0.65 : 2.2) || lead.length < 2 || inside) this.set(carrier, { kind: 'plantar', key: `planta${this.site}`, to: this.plantAt, check, site: this.site }); else if (!this.launch) this.set(carrier, { kind: 'juntar', key: `junta${this.site}0`, to: ent[0].stage, via: ent[0].route, look: [this.nav.nodes[ent[0].gate].pos], site: this.site }); }
       // entrada travada: se perdeu gente e ninguém pisou no ponto, tenta o outro
-      if (sites.length > 1 && !inside && go > 9 && left > 45 && all.length <= this.strength - 2 && all.length > 1 && th[this.site] >= 2) { this.site = 1 - this.site; this.strength = all.length; this.lanes = this.choose(all.length); this.plantAt = null; this.spots = []; this.stage = 'juntar'; this.stageAt = t; this.say(m, bots[0], `Travou, vira para o ${m.map.sites[this.site].name}`, 3); }
+      if (sites.length > 1 && !inside && go > 9 && left > 45 && all.length <= this.strength - 2 && all.length > 1 && th[this.site] >= 2) { this.launch = 0; this.site = 1 - this.site; this.strength = all.length; this.lanes = this.choose(all.length); this.plantAt = null; this.spots = []; this.stage = 'juntar'; this.stageAt = t; this.say(m, bots[0], `Travou, vira para o ${m.map.sites[this.site].name}`, 3); }
     }
   }
 
@@ -224,7 +251,13 @@ private opening(i: number, s: SiteInfo, e: Entry): Pick<Order, 'smoke' | 'flash'
     if (!this.post.size) this.split(m, bots);
     const th = this.threat(m), hot = th.indexOf(Math.max(...th)), gap = th[hot] - Math.max(0, ...th.filter((_, i) => i !== hot)), alive = bots.length;
     // rotação: com pressão clara num ponto os outros vêm; fica um guardando enquanto houver dúvida
-    if (gap >= 1.6) {
+    // Uma cortina de fumaça junto com fogo na entrada justifica adiantar o jogador do meio.
+    if (m.map.id==='cais' && gap < 1.6) {
+      const hit = sites.findIndex(s => m.smokes.some(x=>dist2d(x.pos,s.center)<13 && t-x.start<5)
+        && m.fires.some(x=>dist2d(x.pos,s.center)<12));
+      if (hit>=0) for (const c of bots) if (this.post.get(c.p.id)===sites.length) this.post.set(c.p.id,hit);
+    }
+    if (gap >= (m.map.id==='cais' ? 0.9 : 1.6)) {
       this.seenBy[hot] = Math.min(3, this.seenBy[hot] + 0.02); const others = bots.filter((c) => this.post.get(c.p.id) !== hot).sort((x, y) => dist2d(x.p.pos, sites[hot].center) - dist2d(y.p.pos, sites[hot].center)), keep = th[hot] >= 3 || alive <= 2 ? 0 : 1;
       others.slice(0, Math.max(0, others.length - keep)).forEach((c) => { this.post.set(c.p.id, hot); this.say(m, c, `Rodando para o ${m.map.sites[hot].name}`, 3); });
     } else if (sites.some((_, i) => !bots.some((c) => this.post.get(c.p.id) === i)) && alive >= sites.length && Math.max(...th) < 0.5) {
@@ -235,8 +268,22 @@ private opening(i: number, s: SiteInfo, e: Entry): Pick<Order, 'smoke' | 'flash'
     for (const c of bots) {
       const k = this.post.get(c.p.id) ?? 0, holds = k < sites.length ? sites[k].holds : this.tac.mid.holds, i = n[k]++, was = this.orders.get(c.p.id); if (!holds.length) continue;
       if (was?.key.startsWith('vigia') && b.state === 'dropped') continue; const prefix = `defesa${k}.${i}.`;
+      if (m.map.id==='cais' && k===hot && gap>0.85 && i===1 && was?.key.startsWith(prefix) && dist2d(c.p.pos,sites[k].center)<10) {
+        const choke = v3(Math.sign(sites[k].center.x)*30,0,-4);
+        if (c.p.nades.inc || c.p.nades.molotov) was.fire=choke;
+        else if (c.p.nades.smoke) was.smoke=choke;
+      }
       // troca de ângulo de vez em quando: ninguém fica previsível
-      if (was?.key.startsWith(prefix) && t < (this.move.get(c.p.id) ?? 0)) continue; this.move.set(c.p.id, t + 14 + this.r() * 14);
+      if (was?.key.startsWith(prefix) && t < (this.move.get(c.p.id) ?? 0)) continue; this.move.set(c.p.id, t + (m.map.id==='cais' ? 13+this.r()*6 : 14+this.r()*14));
+      if (m.map.id==='cais' && k<sites.length && i<2) {
+        const side = Math.sign(sites[k].center.x);
+        const pt = (x:number,z:number)=>v3(x*side,0,z);
+        const spots = i===0 ? [pt(34,-12),pt(33,-19)] : [pt(23,-9),pt(23,-13)];
+        const j = was?.key===prefix+'0' ? 1 : 0;
+        this.set(c,{kind:'segurar',key:prefix+j,to:spots[j],site:k,
+          look:i===0?[pt(30,-4),pt(21,-9)]:[pt(30,-5),pt(20,-6)]});
+        continue;
+      }
       let j = (i + Math.floor(this.r() * 2) * Math.max(1, sites[k]?.entries.length ?? 1)) % holds.length; for (let z = 0; z < holds.length && bots.some((o) => o !== c && dist2d(this.orders.get(o.p.id)?.to ?? FAR, holds[j].pos) < 1); z++) j = (j + 1) % holds.length; const h = holds[j]; this.set(c, { kind: 'segurar', key: `${prefix}${j}`, to: h.pos, look: h.look, site: k < sites.length ? k : undefined });
     }
   }

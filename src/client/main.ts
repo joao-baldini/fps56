@@ -22,6 +22,7 @@ import { knivesReady } from './render/knives.ts';
 import { applyVideo, buildWorld, lights } from './render/world.ts';
 import { refreshTextures } from './render/textures.ts';
 import { Pipeline } from './render/pipeline.ts';
+import { PRO_TEAMS } from '../shared/skills.ts';
 import { Character, TEAM_NAME } from './render/character.ts';
 
 const $ = <T extends HTMLElement>(s: string): T => document.querySelector<T>(s)!;
@@ -165,7 +166,7 @@ function start(s: Session): void {
 function quit(): void { endRoom(); game?.dispose(); game = null; clock?.terminate(); clock = null; hudEl.hidden = true; menu.hidden = false; close(); drawMenu(); if (locked()) document.exitPointerLock(); }
 function close(): void { open = ''; pinned = false; overlay.hidden = true; overlay.className = ''; overlay.innerHTML = ''; if (game) game.paused = false; }
 
-const CONTROLS = [['Mover', 'W A S D'], ['Andar sem barulho', 'Shift'], ['Agachar', 'Ctrl ou C'], ['Pular', 'Espaço'], ['Atirar', 'Botão esquerdo'], ['Luneta, rajada, silenciador', 'Botão direito'], ['Recarregar', 'R'], ['Plantar, desarmar, pegar', 'E'], ['Trocar arma', '1 a 5, Q ou roda'], ['Arremesso fraco ou médio', 'Botão direito ou os dois'], ['Loja', 'B'], ['Largar arma', 'G'], ['Olhar a arma', 'F'], ['Placar', 'Tab'], ['Granadas', '6 explosiva, 7 luz, 8 fumaça, 9 chamariz, 0 fogo']];
+const CONTROLS = [['Mover', 'W A S D'], ['Andar sem barulho', 'Shift'], ['Agachar', 'Ctrl ou C'], ['Pular', 'Espaço'], ['Atirar', 'Botão esquerdo'], ['Luneta, rajada, silenciador', 'Botão direito'], ['Recarregar', 'R'], ['Plantar, desarmar, pegar', 'E'], ['Trocar arma', '1 a 5, Q ou roda'], ['Arremesso fraco ou médio', 'Botão direito ou os dois'], ['Loja', 'B'], ['Largar arma ou C4', 'G'], ['Equipar C4', '5'], ['Chat da partida', 'Y'], ['Olhar a arma', 'F'], ['Placar', 'Tab'], ['Granadas', '6 explosiva, 7 luz, 8 fumaça, 9 chamariz, 0 fogo']];
 /** O placar com o mouse livre: é aí que os botões de equipe funcionam. */
 let pinned = false, boardHtml = '';
 const crowd = (g: Game): boolean => g.snap.m.slots[0] + g.snap.m.slots[1] > 2 || g.snap.players.length > 2;
@@ -175,7 +176,10 @@ function board(tools = false): string {
   const row = (l: typeof g.snap.players) => l.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths).map((p) => `<tr class="${p.id === g.me.id ? 'me' : ''} ${p.alive || !g.s.mode.rounds ? '' : 'out'}"><td>${esc(p.name)}${p.bot ? ' (bot)' : ''}</td><td>${p.kills}</td><td>${p.deaths}</td>${net ? `<td>${p.bot ? '' : p.ping ? `${p.ping} ms` : 'anfitrião'}</td>` : ''}</tr>`).join('');
   const act = (t: number, l: typeof g.snap.players) => (tools && teams && boss ? `<div class="row small"><button class="ghost" data-bot="${t}+" ${l.length >= MAX_TEAM ? 'disabled' : ''}>Adicionar bot</button><button class="ghost" data-bot="${t}-" ${l.length < 2 || !l.some((p) => p.bot) ? 'disabled' : ''}>Remover bot</button></div>` : '');
   const all = tools ? `<div class="row">${teams ? '<button class="ghost" data-do="team">Trocar de equipe</button>' : ''}${boss ? '<button class="ghost" data-do="restart">Reiniciar partida</button>' : ''}</div>` : '';
-  return `${room?.code && g.s.online === 'host' ? `<p>Código da sala: <b>${room.code}</b></p>` : ''}<div class="teams">${[g.me.team, 1 - g.me.team].map((t) => { const l = g.snap.players.filter((p) => p.team === t); return `<section><h3 class="t${t}"><span>${TEAM_NAME[t]}${g.s.mode.bomb ? `, ${m.sides[t] ? 'defesa' : 'ataque'}` : ''}</span><span>${m.score[t]}</span></h3><table>${head}<tbody>${row(l)}</tbody></table>${act(t, l)}</section>`; }).join('')}</div>${all}`;
+  return `${room?.code && g.s.online === 'host' ? `<p>Código da sala: <b>${room.code}</b></p>` : ''}<div class="teams">${[g.me.team, 1 - g.me.team].map((t) => { const l = g.snap.players.filter((p) => p.team === t);
+    const club = g.s.mode.bomb && l.length && l.every(p=>p.bot)
+      ? Object.keys(PRO_TEAMS).find(name=>l.every(p=>PRO_TEAMS[name].includes(p.name))) : undefined;
+    return `<section><h3 class="t${t}"><span>${club ?? TEAM_NAME[t]}${g.s.mode.bomb ? `, ${m.sides[t] ? 'defesa' : 'ataque'}` : ''}</span><span>${m.score[t]}</span></h3><table>${head}<tbody>${row(l)}</tbody></table>${act(t, l)}</section>`; }).join('')}</div>${all}`;
 }
 const tabHtml = (): string => { const g = game!; return `<div class="panel ${g.train ? '' : 'wide'}" role="dialog" aria-label="Placar"><h2>${g.s.mode.name} em ${g.s.map.name}</h2>${board(pinned)}${g.train ? '' : pinned ? '<button class="play" data-do="resume">Voltar ao jogo</button>' : '<p class="note">Botão direito do mouse libera o cursor para adicionar bots, trocar de equipe ou reiniciar.</p>'}</div>`; };
 /** Solta o mouse sobre o placar. */
@@ -189,7 +193,7 @@ function shot(): string {
 
 function panel(k: Panel, err = '', value = '', busy = false): void {
   if (k !== 'tab') pinned = false; open = k; overlay.hidden = false; overlay.className = k === 'settings' ? 'side' : ''; if (game) { game.releaseAll(); game.paused = k === 'pause' || k === 'settings' || pinned; }
-  if (k === 'pause') overlay.innerHTML = `<div class="panel" role="dialog" aria-label="Pausa"><h2>${game!.s.online ? 'A partida continua' : 'Pausa'}</h2><button class="play" data-do="resume">Voltar ao jogo</button><div class="row">${game!.train ? '' : '<button class="ghost" data-do="teams">Equipes e bots</button>'}<button class="ghost" data-do="settings">Ajustes</button><button class="ghost" data-do="quit">Sair da partida</button></div>${room?.code ? `<div class="row invite"><span>Sala <b id="code">${room.code}</b></span><button class="ghost" data-do="copy">Copiar código</button><button class="ghost" data-do="link">Copiar link</button></div>` : ''}<div class="keys">${CONTROLS.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div></div>`;
+  if (k === 'pause') overlay.innerHTML = `<div class="panel" role="dialog" aria-label="Pausa"><h2>${game!.s.online ? 'A partida continua' : 'Pausa'}</h2><button class="play" data-do="resume">Voltar ao jogo</button><div class="row">${game!.train ? '' : '<button class="ghost" data-do="teams">Equipes e bots</button>'}<button class="ghost" data-do="settings">Ajustes</button><button class="ghost" data-do="quit">Sair da partida</button></div>${room?.code ? `<div class="row invite"><span>Sala <b id="code">${room.code}</b></span><button class="ghost" data-do="copy">Copiar código</button><button class="ghost" data-do="link">Copiar link</button></div>` : ''}<div class="keys">${CONTROLS.filter(([,key])=>game!.s.mode.bomb || !['Y','5'].includes(key)).map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div></div>`;
   else if (k === 'over') {
     const g = game!, m = g.snap.m, t = g.me.team, won = m.winner === t, d = m.winner < 0, gone = !!g.s.closed, foe = m.again.some((i) => i !== g.me.id), big = crowd(g);
     overlay.innerHTML = `<div class="panel wide" role="dialog" aria-label="Fim de partida"><h2>${d ? 'Empate' : won ? 'Vitória' : 'Derrota'}, ${m.score[t]} a ${m.score[1 - t]}</h2>${board()}<p class="note" role="status">${gone ? 'O adversário saiu da sala. ' : foe && !asked ? 'O adversário quer revanche. ' : ''}Dano causado: ${g.me.damage}. Eliminações na cabeça: ${g.me.hsKills}.</p>${gone ? '' : `<button class="play" data-do="again" ${asked ? 'disabled' : ''}>${asked ? 'Esperando o adversário' : g.s.online && !big ? 'Revanche' : 'Jogar de novo'}</button>`}<button class="ghost" data-do="quit" style="text-align:center">Voltar ao menu</button></div>`;
@@ -261,7 +265,23 @@ overlay.addEventListener('input', (ev) => {
 });
 overlay.addEventListener('change', (ev) => { const k = (ev.target as HTMLElement).dataset.k; if (k && HEAVY.includes(k)) apply(k); });
 
+const chat = document.createElement('input');
+chat.id='matchChat'; chat.hidden=true; chat.maxLength=120;
+chat.placeholder='Todos  ·  Enter envia  /  Esc cancela';
+document.body.append(chat);
+chat.onblur=()=>{ chat.hidden=true; chat.value=''; };
 addEventListener('keydown', (ev) => {
+  if (!chat.hidden) {
+    if (ev.code==='Enter' || ev.code==='Escape') {
+      ev.preventDefault();
+      if (ev.code==='Enter' && chat.value.trim()) game?.act({a:'chat',text:chat.value});
+      chat.blur();
+    }
+    return;
+  }
+  if (game?.s.mode.bomb && !open && ev.code==='KeyY' && !ev.repeat) {
+    ev.preventDefault(); game.releaseAll(); chat.hidden=false; chat.focus(); return;
+  }
   if (!game) { if (ev.code === 'Escape' && open) { endRoom(); close(); drawMenu(); } return; }
   if (open === 'settings') { if (ev.code === 'Escape') panel('pause'); return; } if (open === 'pause' || open === 'over' || open === 'left') return;
   if ((['Tab', 'Space', 'ControlLeft', 'Enter'].includes(ev.code) && !(pinned && ev.code !== 'Tab')) || ev.ctrlKey) ev.preventDefault();
@@ -272,8 +292,8 @@ addEventListener('keydown', (ev) => {
 });
 addEventListener('keyup', (ev) => { if (ev.code === 'Tab' && open === 'tab' && !pinned) close(); game?.key(ev.code, false); });
 document.addEventListener('mousemove', (ev) => { if (game && locked()) game.look(ev.movementX, ev.movementY); });
-document.addEventListener('mousedown', (ev) => { if (game && locked()) { ev.preventDefault(); if (open === 'tab' && ev.button === 2 && !game.train) pin(); else game.button(ev.button, true); } }); document.addEventListener('mouseup', (ev) => game?.button(ev.button, false));
-canvas.addEventListener('contextmenu', (ev) => ev.preventDefault()); addEventListener('wheel', (ev) => { if (game && locked()) game.wheel(ev.deltaY); }, { passive: true });
+document.addEventListener('mousedown', (ev) => { if (game && locked()) { ev.preventDefault(); if (!chat.hidden) return; if (open === 'tab' && ev.button === 2 && !game.train) pin(); else game.button(ev.button, true); } }); document.addEventListener('mouseup', (ev) => game?.button(ev.button, false));
+canvas.addEventListener('contextmenu', (ev) => ev.preventDefault()); addEventListener('wheel', (ev) => { if (game && locked() && chat.hidden) game.wheel(ev.deltaY); }, { passive: true });
 document.addEventListener('pointerlockchange', () => { if (!game) return; if (locked()) { if (open === 'pause' || pinned) close(); } else if (!open || (open === 'tab' && !pinned)) panel('pause'); }); addEventListener('blur', () => { game?.releaseAll(); if (game && !open) panel('pause'); });
 // sair da aba com Ctrl+W no meio de uma agachada pede confirmação
 addEventListener('beforeunload', (ev) => { if (game && game.snap.m.phase !== 'over') ev.preventDefault(); });
@@ -284,6 +304,7 @@ const invite = readCode(location.search.includes('sala=') ? location.href : '');
 
 let last = performance.now(), due = 0, seen = '', boardAt = 0;
 pipe.renderer.setAnimationLoop((t) => {
+  if ((!game || open) && !chat.hidden) chat.blur();
   const gap = settings.fpsMax ? 1000 / settings.fpsMax : 0; if (gap && t < due - 1) return; due = Math.max(due + gap, t);
   const dt = Math.max(0, (t - last) / 1000); last = Math.max(last, t);
   if (open === 'settings') drawPreview();

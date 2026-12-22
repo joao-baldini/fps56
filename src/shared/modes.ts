@@ -34,7 +34,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   },
   bomba: {
     id: 'bomba', name: 'Bomba', blurb: '5 contra 5: plante a bomba num dos dois pontos ou impeça.',
-    rules: ['O ataque planta no A ou no B, a defesa impede ou desarma', 'Segure E para plantar ou desarmar', 'A bomba explode em 40 segundos'],
+    rules: ['O ataque planta no A ou no B, a defesa impede ou desarma', '5 equipa a C4, G solta, segure E para plantar ou desarmar', 'Y abre o chat geral', 'A bomba explode em 40 segundos'],
     maps: 'bomba', size: 10, custom: true, train: false, rounds: true, bomb: true, dm: false, ladder: false, target: 7, freeze: 3, roundTime: 115, respawn: 0,
   },
   mata: {

@@ -57,6 +57,21 @@ export class Sound {
     const [f, d, v] = { mag: [520, 60, 0.3], bolt: [1500, 50, 0.32], dry: [2300, 110, 0.2], draw: [800, 45, 0.18], ui: [900, 90, 0.12], buy: [660, 30, 0.2], pin: [3000, 60, 0.18], bounce: [1100, 40, 0.5], pump: [420, 34, 0.42], shell: [980, 70, 0.26], screw: [1700, 26, 0.2], swing: [160, 26, 0.16], stab: [120, 40, 0.5] }[kind];
     const b = this.make('c' + kind, 0.15, (t, n) => (n * 0.7 + Math.sin(6.28 * f * t) * 0.6 + ((kind === 'bolt' || kind === 'pump') && t > 0.06 ? n * Math.exp(-(t - 0.06) * 70) : 0)) * Math.exp(-t * d)); this.play(b, v, at, { delay });
   }
+  device(at: Vec3, kind: 'pulse' | 'urgent' | 'defuse'): void {
+    if (!this.ctx) return;
+    const click = kind === 'defuse', freq = kind === 'urgent' ? 2280 : 1690;
+    const buf = this.make(kind, click ? 0.36 : 0.115, (t, noise) => {
+      const ring = (hz: number) => Math.sin(2 * Math.PI * hz * t);
+      if (click) {
+        const dt = t < 0.103 ? t : t - 0.103;
+        return (noise * 1.8 + ring(t < 0.103 ? 820 : 1230)) * Math.exp(-dt*54)
+          + (t > 0.13 ? 0.42 * ring(3100) * Math.exp(-(t-0.13)*14) : 0);
+      }
+      return Math.min(1,t*600)*Math.exp(-t*21)*(ring(freq)+0.32*ring(freq*2)+0.2*ring(840));
+    });
+    this.play(buf,click ? 0.88 : 0.56,at,{ref:click ? 9 : 7});
+  }
+
   tone(kind: 'hit' | 'head' | 'kill' | 'beep' | 'win' | 'lose' | 'plant' | 'go', at?: Vec3): void {
     if (!this.ctx) return;
     const N: Record<string, [number[], number, number]> = { hit: [[240], 0.09, 0.3], head: [[1900, 2850], 0.26, 0.32], kill: [[523, 784], 0.3, 0.24], beep: [[1960], 0.09, 0.5], win: [[523, 659, 784, 1046], 0.9, 0.2], lose: [[392, 330, 262], 0.9, 0.2], plant: [[440, 440, 660], 0.6, 0.24], go: [[660, 990], 0.35, 0.18] };

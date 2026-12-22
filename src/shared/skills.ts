@@ -22,6 +22,14 @@ export const SKILLS: Record<Difficulty, Skill> = {
   pro: { name: 'Profissional', react: 0.175, err: 0.45, gain: 17, turn: 700, head: 0.82, recoil: 0.94, hear: 1.1, nade: 0.85, stop: 1, mind: 1 },
 };
 
+// Escalações da HLTV consultadas em 22/12/2026.
+export const PRO_TEAMS: Record<string,string[]> = {
+  Vitality: ['apEX','ropz','ZywOo','flameZ','mezii'],
+  NAVI: ['Aleksib','iM','b1t','w0nderful','makazze'],
+  MOUZ: ['torzsi','Spinx','xertioN','PR','xelex'],
+  FaZe: ['frozen','Twistzz','Neityu','jcobbb','JBOEN'],
+};
+
 const NAMES = ['Zeca', 'Tonho', 'Bia', 'Caju', 'Nina', 'Dudu', 'Preta', 'Juca', 'Lia', 'Baiano', 'Rafa', 'Mandi', 'Tainá', 'Beto', 'Iara', 'Nando'];
 /** Nome que ninguém na partida usa. */
 export function botName(used: string[] = []): string { const l = NAMES.filter((n) => !used.includes(n)); return l[Math.floor(Math.random() * l.length)] ?? `Bot ${used.length}`; }

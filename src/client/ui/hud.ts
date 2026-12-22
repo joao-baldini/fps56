@@ -1,7 +1,7 @@
 import type { Game } from '../game.ts';
 import { settings, type Settings } from '../settings.ts';
 import { drawPlan } from './radar.ts';
-import { activeGun, activeId, activeWeapon, inaccuracy } from '../../shared/player.ts';
+import { C4_SLOT, activeGun, activeId, activeWeapon, inaccuracy } from '../../shared/player.ts';
 import { GUN_LADDER, NADES, WEAPONS } from '../../shared/weapons.ts';
 import type { GameEvent, Report } from '../../shared/protocol.ts';
 import { TEAM_NAME } from '../render/character.ts';
@@ -49,6 +49,7 @@ export class Hud {
       if (e.a === me && e.v !== me) this.hit = 0.4;
     } else if (e.k === 'flash') { this.hold = Math.max(this.hold, e.hold); this.fade = Math.max(this.fade, e.fade); this.white = 1; }
     else if (e.k === 'phase') { if (e.phase === 'live') this.say('Valendo!', '', 1.2); else if (e.phase === 'freeze') this.say(G.s.mode.rounds ? `Rodada ${e.round}` : 'Prepare-se', G.s.mode.ladder ? '' : 'B abre a loja.', 3); }
+    else if (e.k === 'chat') this.line('<b>[Todos] ' + name(e.p) + '</b> ' + esc(e.text));
     else if (e.k === 'radio') this.line(`<b class="c${G.me.team}">${name(e.p)}</b> ${esc(e.text)}`);
     else if (e.k === 'left') this.line(`${esc(e.name)} saiu da partida`); else if (e.k === 'team') this.line(`${name(e.p)} passou para a equipe <b class="c${e.team}">${TEAM_NAME[e.team]}</b>`); else if (e.k === 'restart') this.line('Partida reiniciada');
     else if (e.k === 'half') this.say('Troca de lado', G.snap.m.free ? '' : 'O dinheiro volta para $800', 4);
@@ -72,11 +73,11 @@ export class Hud {
     this.set('vit', `<span><span class="big ${p.hp < 30 ? 'low' : ''}">${p.hp}</span> <small>vida</small></span><span><span class="big">${p.armor}</span> <small>colete${p.helmet ? ' + capacete' : ''}</small></span>`);
     this.set('ammo', `<small>${esc(w.name)}${p.reloadEnd ? ', recarregando' : gun?.alt ? (w.alt === 'burst' ? ', rajada' : ', sem silenciador') : ''}</small><br>${gun ? `<span class="big">${gun.mag}</span> <span class="res">/ ${G.s.mode.rounds ? gun.res : '∞'}</span>` : w.cls === 'nade' && p.nade ? `<span class="big">${p.nades[p.nade]}</span>` : p.slot === 5 ? '<span class="big">1</span>' : '<span class="big">–</span>'}`);
     const id = activeId(p), it = (k: string, i: string, on: boolean, n = 1) => `<div class="plate ${on ? 'on' : ''}">${n > 1 ? n + '×' : ''}<img src="${i === 'knife' ? this.pic(p.knife) : G.icons[i]}" alt="${esc(WEAPONS[i]?.name ?? 'Bomba')}"> ${k}</div>`;
-    this.set('inv', (p.guns[0] ? it('1', p.guns[0].id, p.slot === 1) : '') + (p.guns[1] ? it('2', p.guns[1].id, p.slot === 2) : '') + it('3', 'knife', p.slot === 3) + (p.zeus ? it('3', 'zeus', p.slot === 5) : '') + NADES.filter((n) => p.nades[n]).map((n) => it('4', n, id === n, p.nades[n])).join('') + (p.bomb ? it('E', 'c4', false) : ''));
+    this.set('inv', (p.guns[0] ? it('1', p.guns[0].id, p.slot === 1) : '') + (p.guns[1] ? it('2', p.guns[1].id, p.slot === 2) : '') + it('3', 'knife', p.slot === 3) + (p.zeus ? it('3', 'zeus', p.slot === 5) : '') + NADES.filter((n) => p.nades[n]).map((n) => it('4', n, id === n, p.nades[n])).join('') + (p.bomb ? it('5', 'c4', p.slot === C4_SLOT) : ''));
     let hint = ''; const act = m.act;
     const by = act && G.snap.players.find((q) => q.id === act.pid);
     if (act && by?.team === p.team) hint = `${act.type === 'plant' ? 'Plantando' : 'Desarmando'}${act.pid === p.id ? '' : `: ${esc(by.name)}`}<div class="bar"><i style="width:${Math.round(((m.time - act.start) / (act.end - act.start)) * 100)}%"></i></div>`;
-    else if (p.alive && p.bomb && m.phase === 'live' && G.s.siteAt(p.pos)) hint = 'Segure E para plantar'; else if (p.alive && planted && m.sides[p.team] === 1 && Math.hypot(p.pos.x - m.bomb.pos.x, p.pos.z - m.bomb.pos.z) < 1.7) hint = 'Segure E para desarmar';
+    else if (p.alive && p.bomb && m.phase === 'live' && G.s.siteAt(p.pos)) hint = p.slot === C4_SLOT ? 'Segure o botão esquerdo ou E para plantar' : 'Segure E para plantar'; else if (p.alive && planted && m.sides[p.team] === 1 && Math.hypot(p.pos.x - m.bomb.pos.x, p.pos.z - m.bomb.pos.z) < 1.7) hint = 'Segure E para desarmar';
     else { const d = p.alive && G.s.mode.rounds && G.snap.drops.find((q) => q.gun && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 1.5); if (d && d.gun) hint = `E pega ${esc(WEAPONS[d.gun.id].name)}`; }
     if (!hint && wait) hint = 'Esperando jogadores. Abra o placar com Tab para adicionar bots.'; const seen = !p.alive && G.snap.players.find((q) => q.id === G.watch); if (!hint && seen) hint = `Assistindo ${esc(seen.name)}. Clique para trocar.`;
     this.el.hint.hidden = !hint; if (hint) this.set('hint', hint);

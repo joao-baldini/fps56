@@ -60,7 +60,7 @@ export class ViewModel {
   private flash: THREE.Sprite; private flashT = 0; private star = 0.09;
 
   constructor(pipe: Pipeline, team: number) {
-    const c = team ? [0x3478a0, 0xd4dadd] : [0xb5a27c, 0x4a3d31];
+    const c = team ? [0x415771, 0x272f36] : [0xd4b78a, 0x674535];
     this.r = grip(c[0], c[1]); this.r2 = grip(c[0], c[1], -1); this.l = new THREE.Group(); this.lw = support(c[0], c[1], 0.4); this.ls = support(c[0], c[1], 0.24); this.l.add(this.lw, this.ls);
     this.rig.add(this.r, this.l); this.knife = new KnifeRig(c[0], c[1]); this.held.add(this.knife.root); this.flip.add(this.rig, this.held); this.pivot.add(this.flip); this.scene.add(this.pivot, this.sun, this.hemi); this.sun.position.set(-0.6, 1, 0.5); this.scene.environment = studio(pipe.renderer);
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: muzzleStar(), color: 0xffffff, transparent: true, depthWrite: false })); this.scene.add(this.flash); this.video();
@@ -89,7 +89,7 @@ export class ViewModel {
   /** `lead`: quanto o quadro está longe do último tick (negativo), para as animações correrem no tempo da tela e não em degraus de 1/64 s. */
   update(p: PlayerState, dt: number, speed: number, view: View, lit: number, lead = 0): void {
     this.follow(view, dt); const now = p.t + lead;
-    const id = p.bomb && p.using ? 'c4' : activeId(p), w = WEAPONS[activeId(p)], gunState = activeGun(p), bare = w.alt === 'silencer' && !!gunState?.alt;
+    const id = p.bomb && p.using ? 'c4' : activeId(p), w = WEAPONS[id], gunState = activeGun(p), bare = w.alt === 'silencer' && !!gunState?.alt;
     if (id !== this.id || (id === 'knife' && this.knife.id !== p.knife)) this.equip(id, p);
     if (p.shots !== this.shots) {
       this.shots = p.shots; this.look = 99;
@@ -113,7 +113,7 @@ export class ViewModel {
     this.screwId = id; this.wasBare = bare; this.screw = Math.max(0, this.screw - dt);
     const st = this.screw > 0 ? 1 - this.screw / dur : 0, tw = st ? hump(st, 0, 0.2, 0.82, 1) : 0;
     const draw = this.screw > 0 ? 0 : 1 - smooth(clamp(1 - (p.drawEnd - now) / Math.max(0.01, w.draw), 0, 1)), small = w.cls === 'knife' || w.cls === 'nade' || id === 'c4';
-    const base: V3 = dual ? [0.0, -0.15, -0.46] : pistol ? [0.105, -0.148, -0.47] : small ? [0.13, -0.13, -0.34] : [0.105, -0.142, -0.36];
+    const base: V3 = id==='c4' ? [0.04,-0.17,-0.39] : dual ? [0.0, -0.15, -0.46] : pistol ? [0.105, -0.148, -0.47] : small ? [0.13, -0.13, -0.34] : [0.105, -0.142, -0.36];
     base[0] += S.vmX * 0.012; base[1] += (S.vmZ - 1) * 0.012; base[2] -= S.vmY * 0.014;
     const rl = p.reloadEnd > 0 ? (w.shellReload ? 0.5 : clamp(1 - (p.reloadEnd - now) / w.reload, 0, 1)) : 0, tilt = rl ? smooth(clamp(Math.min(rl / 0.15, (1 - rl) / 0.15), 0, 1)) : tw * 0.8;
     const ins = hump(this.look, 0, 0.45, 2.3, 2.8) * (rl || p.zoom ? 0 : 1), turn = this.look < 3 ? hump(this.look, 0.1, 0.6, 1.15, 1.6) - hump(this.look, 1.15, 1.6, 2.2, 2.7) : 0;
@@ -137,7 +137,7 @@ export class ViewModel {
     // silenciador: gira, sai e volta
     g.sil.visible = st ? (bare ? st < 0.62 : st > 0.3) : !bare; g.sil.position.z = st ? -(bare ? smooth(clamp((st - 0.3) / 0.3, 0, 1)) : 1 - smooth(clamp((st - 0.3) / 0.3, 0, 1))) * 0.16 : 0; g.sil.rotation.z = st ? st * 14 : 0;
     if (tw) { lx = lerp(lx, 0, tw); ly = lerp(ly, g.bare.y - 0.01, tw); lz = lerp(lz, g.bare.z - 0.07 + g.sil.position.z, tw); }
-    this.l.position.set(lx, ly, lz); this.ls.visible = SLIM.has(id); this.lw.visible = !this.ls.visible; this.l.visible = !small && !dual; this.r.visible = id !== 'c4';
+    this.l.position.set(lx, ly, lz); this.ls.visible = SLIM.has(id); this.lw.visible = !this.ls.visible; this.l.visible = !small && !dual; this.r.visible = true;
     if (pistol && !rl && !tw) { this.l.position.set(-0.012, -0.045, 0.004); this.l.rotation.set(0.25, 0, 0.5); } else this.l.rotation.set(0, 0, 0);
 
     // ferrolho, telha e tambor
@@ -146,6 +146,12 @@ export class ViewModel {
     const alt = this.shots % 2 === 1; sl.position.z = dual && !alt ? empty : zs; sl.rotation.z = 0;
     if (id === 'r8') { const c = p.cock ? clamp((now - p.cock) / 0.2, 0, 1) : 0; sl.position.set(0, -c * 0.006, c * 0.012); }
     if (w.bolt) { const k = Math.sin(cyc * Math.PI); this.r.position.set(k * 0.03, k * 0.075, -k * 0.03); } else this.r.position.set(0, 0, 0);
+    if (id==='c4') {
+      this.l.visible=this.r.visible=true;
+      this.l.position.set(-0.082,-0.018,0.05);
+      this.r.position.set(p.using?0.023:0.085,p.using?0.085+0.012*Math.sin(now*20):-0.022,p.using?-0.035:0.05);
+      this.rig.rotation.x+=0.42;
+    }
     if (pump) this.l.position.z += sl.position.z;
     if (this.twin) {
       const y = rl ? Math.sin(clamp(rl, 0, 1) * Math.PI) * -0.12 : 0; g.root.position.set(0.12, y, 0); this.r.position.set(0.12, y, 0); this.twin.root.position.set(-0.12, y, 0); this.r2.position.set(-0.12, y, 0);

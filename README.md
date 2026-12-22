@@ -12,11 +12,22 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Bots:** quatro dificuldades. Andam por malha de navegação, dividem posições, usam granadas, avisam pelo rádio, retomam o ponto e economizam.
 - **Treino:** alvos parados ou em movimento e painéis na parede para ajustar mira, arma na tela e regras. Tem desafio de 60 segundos.
 - **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
-- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapa de Bomba:** Ladeira. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. Cais e Ladeira são exclusivos do modo Bomba. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
 - **Leve:** armas, mapas, texturas e sons são gerados por código; o único arquivo de modelos é o das facas, com 0,6 MB.
+
+## Bomba com um amigo
+
+Escolha **Bomba → Cais → Criar sala 5v5** e passe o código ao seu amigo. Enquanto houver vaga, os convidados entram na equipe de quem abriu a sala. Com dois humanos, três bots completam o grupo e cinco jogam do outro lado. O placar permite trocar de equipe.
+
+- **Y** abre o chat geral. **Enter** envia e **Esc** cancela.
+- **5** equipa a C4. Com ela em mãos, **G** solta e o botão esquerdo mantido planta dentro da marcação. Passe sobre a C4 para recuperá-la pelo ataque.
+- **E** mantido planta ou desarma. O início do desarme produz um clique, mesmo quando o CT solta a tecla logo depois.
+- **3** alterna entre faca e Zeus quando disponível.
+
+A praça dá acesso aos dois pontos. A grua identifica o A e a oficina coberta identifica o B. Os atacantes podem se reunir na entrada longa, fechar as rotações com fumaça e usar fogo e flash antes de entrar. A defesa pode responder pela curta e pelo retorno.
 
 ## Rodar
 

@@ -5,6 +5,8 @@ import { NADES, NADE_MAX, WEAPONS, noNades, type NadeId, type WeaponDef } from '
 import { newMove, stepMove, type Body, type MoveState } from './move.ts';
 import type { World } from './world.ts';
 
+export const C4_SLOT = 6;
+
 /** `alt`: rajada ligada ou silenciador fora. */
 export interface Gun { id: string; mag: number; res: number; alt?: boolean }
 
@@ -43,6 +45,7 @@ export interface PlayerState {
   zeus: boolean;
   guns: [Gun | null, Gun | null];
   nades: Record<NadeId, number>;
+  /** O seletor interno 5 é a Zeus (segundo toque no 3). A tecla 5 seleciona a C4, índice 6. */
   slot: number;
   lastSlot: number;
   nade: NadeId | '';
@@ -116,6 +119,7 @@ export const makeGun = (id: string): Gun => ({ id, mag: WEAPONS[id].mag, res: WE
 export const activeGun = (p: PlayerState): Gun | null => (p.slot === 1 ? p.guns[0] : p.slot === 2 ? p.guns[1] : null);
 export function activeId(p: PlayerState): string {
   if (p.slot === 4 && p.nade) return p.nade;
+  if (p.slot === C4_SLOT) return 'c4';
   if (p.slot === 5) return 'zeus';
   return activeGun(p)?.id ?? 'knife';
 }
@@ -130,6 +134,7 @@ export function maxSpeed(p: PlayerState): number {
 }
 
 export function selectSlot(p: PlayerState, slot: number, nade?: NadeId): boolean {
+  if (!Number.isInteger(slot) || slot < 1 || slot > C4_SLOT || (slot === C4_SLOT && !p.bomb)) return false;
   if (slot === 1 && !p.guns[0]) return false;
   if (slot === 2 && !p.guns[1]) return false;
   // 3 alterna entre faca e Zeus
@@ -199,7 +204,7 @@ function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
 
   if (cmd.sel) {
     if (cmd.sel === 'last') selectSlot(p, p.lastSlot);
-    else if (cmd.sel >= '1' && cmd.sel <= '5') selectSlot(p, +cmd.sel);
+    else if (cmd.sel >= '1' && cmd.sel <= '5') selectSlot(p, cmd.sel === '5' ? C4_SLOT : +cmd.sel);
     else if (cmd.sel in NADE_MAX) selectSlot(p, 4, cmd.sel as NadeId);
   }
 
@@ -217,6 +222,7 @@ function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
     if (Math.abs(p.px) + Math.abs(p.py) < 0.02) { p.px = 0; p.py = 0; }
   }
 
+  if (p.slot === C4_SLOT) return;
   if (p.reloadEnd && p.t >= p.reloadEnd && gun) {
     if (w.shellReload) {
       gun.mag++; if (!ctx.infiniteReserve) gun.res--;
@@ -352,6 +358,6 @@ export function stepPlayer(p: PlayerState, cmd: Cmd, world: World, dt: number, c
     ctx.onLand?.(p, r.landed);
   }
   stepWeapon(p, cmd, dt, ctx);
-  p.using = !!(cmd.b & Btn.USE);
+  p.using = !!(cmd.b & Btn.USE) || (p.slot === C4_SLOT && !!(cmd.b & Btn.FIRE));
   p.prevB = cmd.b;
 }

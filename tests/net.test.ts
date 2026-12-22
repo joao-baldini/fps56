@@ -83,3 +83,21 @@ test('sala 2 contra 5: amigos ficam na sua equipe, só o anfitrião mexe nos bot
   h.match.score = [3, 1]; h.act({ a: 'restart' }); assert.deepEqual(h.match.score, [0, 0]); assert.equal(h.match.round, 1);
   g.leave(); turn(); assert.deepEqual([side(0).length, side(1).length], [3, 3]); assert.equal(h.closed, ''); for (let i = 0; i < 20; i++) h.act({ a: 'bot', team: 0, n: 1 }); assert.equal(side(0).length, 8);
 });
+
+test('Bomba 5v5 mantém o convidado com o anfitrião, preserva o quinteto e entrega o chat', () => {
+  const map = getMap('cais'), h = new LocalSession(map,'bomba',{ name:'Ana',economy:true,room:true,slots:[5,5] });
+  const l = link(1,0), m = h.match;
+  const enemy = () => [...m.clients.values()].filter(c=>c.p.team!==h.me.team).map(c=>c.p.name);
+  const lineup = enemy();
+  assert.equal(new Set(lineup).size,5);
+  assert.ok(['apEX','Aleksib','torzsi','frozen'].includes(lineup[0]));
+  h.join('Bia',l.a);
+  const guest = [...m.clients.values()].find(c=>c.p.name==='Bia')!;
+  assert.equal(guest.p.team,h.me.team);
+  assert.deepEqual(enemy(),lineup);
+  assert.equal(m.clients.size,10);
+  l.b.rel(pack({t:'a',a:{a:'chat',text:' vamos B '}}));
+  for(let i=0;i<4;i++) l.tick();
+  assert.ok(m.snapshot(h.me.id).ev.some(e=>e.k==='chat' && e.text==='vamos B' && e.p===guest.p.id));
+  h.leave();
+});

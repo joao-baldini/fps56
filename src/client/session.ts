@@ -63,7 +63,7 @@ export class LocalSession extends Session {
   private side(t: number): Client[] { return [...this.match.clients.values()].filter((c) => c.p.team === t); }
   /** Só dois lugares e nenhum bot: a sala fecha quando um sai. */
   private get duel(): boolean { return !this.bots && this.match.slots[0] + this.match.slots[1] === 2; }
-  private add(t: number): void { const M = this.match; M.addPlayer(botName([...M.clients.values()].map((c) => c.p.name)), t, new ai!.Bot(ai!.navFor(this.map, this.world), this.diff, ++this.seed)); }
+  private add(t: number): void { const M = this.match; M.addPlayer(M.mode.bomb ? '' : botName([...M.clients.values()].map((c) => c.p.name)), t, new ai!.Bot(ai!.navFor(this.map, this.world), this.diff, ++this.seed)); }
   /** Completa as vagas com bots, tira os que sobram, ou ajusta a quantidade de alvos do treino. */
   fill(): void {
     const M = this.match; if (this.closed) return;
@@ -81,12 +81,12 @@ export class LocalSession extends Session {
     else if (b && l.length > 1) { M.slots[t] = Math.max(1, l.length - 1); M.removePlayer(b.p.id); }
   }
   get full(): boolean { const s = this.match.slots; return this.guests.length + 1 >= (this.mode.custom && !this.duel ? MAX_TEAM * 2 : s[0] + s[1]); }
-  /** Alguém entrou, a qualquer momento, no lugar de um bot. Equipes de tamanhos diferentes: fica com o anfitrião enquanto couber; iguais: equilibra. */
+  /** Alguém entrou, a qualquer momento, no lugar de um bot. Equipes de tamanhos diferentes: fica com o anfitrião enquanto couber; iguais: equilibra, exceto no cooperativo de bomba. */
   join(name: string, w: Wire): void {
     const M = this.match, people = (t: number) => this.side(t).filter((c) => !c.brain).length, room = (t: number) => people(t) < M.slots[t], mine = this.self.p.team, even = M.slots[0] === M.slots[1];
     // sala livre com todas as vagas tomadas por gente: abre mais uma na equipe menor
     if (!room(0) && !room(1)) M.slots[M.slots[0] <= M.slots[1] ? 0 : 1]++;
-    const t = !room(1 - mine) || room(mine) && (even ? people(mine) <= people(1 - mine) : true) ? mine : 1 - mine, bot = this.side(t).find((c) => c.brain && !c.p.alive) ?? this.side(t).find((c) => c.brain);
+    const t = !room(1 - mine) || room(mine) && (even && !M.mode.bomb ? people(mine) <= people(1 - mine) : true) ? mine : 1 - mine, bot = this.side(t).find((c) => c.brain && !c.p.alive) ?? this.side(t).find((c) => c.brain);
     const c = M.addPlayer(name, t), id = c.p.id, g: Guest = { c, wire: w, heard: performance.now(), pingAt: 0 }; if (bot && this.side(t).length > M.slots[t]) M.removePlayer(bot.p.id); this.guests.push(g);
     w.rel(pack({ t: 'go', v: NET_VERSION, map: this.map.id, mode: this.mode.id, economy: this.economy, snap: M.snapshot(id) }));
     w.onmsg = (s) => {

@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Match, type Client } from '../src/shared/match.ts';
+import { getMap } from '../src/shared/maps/index.ts';
+import { Btn } from '../src/shared/constants.ts';
+import { activeId } from '../src/shared/player.ts';
+
+test('C4 na tecla 5, descarte, recuperação, plantio e toque de desarme',()=>{
+  const m = new Match({mode:'bomba', map:getMap('cais')});
+  const a=m.addPlayer('Ana',0), ct=m.addPlayer('Bia',1), mate=m.addPlayer('Caio',0);
+  const step=(c:Client,sel='',b=0)=>{
+    m.pushCmds(c.p.id,[{seq:m.tickN+1,b,sel,yaw:0,pitch:0,rt:m.tickN}]);
+    m.tick();
+  };
+  step(a,'5');
+  assert.equal(activeId(a.p),'c4');
+  m.action(a.p.id,{a:'drop'});
+  assert.equal(m.bomb.state,'dropped');
+  assert.equal(a.p.bomb,false);
+  assert.notEqual(activeId(a.p),'c4');
+  const at={...m.bomb.pos,y:0};
+  ct.p.pos=at; step(ct,'5');
+  assert.equal(ct.p.bomb,false);
+  ct.p.pos={x:0,y:0,z:-28};
+  mate.p.pos={...at}; step(mate);
+  assert.equal(mate.p.bomb,true);
+  assert.equal(m.drops.length,0);
+  while(m.phase==='freeze') m.tick();
+  mate.p.pos={x:28,y:0,z:-14};
+  step(mate,'5',Btn.FIRE);
+  assert.equal(m.act?.type,'plant');
+  m.action(mate.p.id,{a:'drop'});
+  assert.equal(m.act,null);
+  assert.equal(m.drops.length,1);
+  a.p.pos={...m.bomb.pos,y:0}; step(a);
+  step(a,'5',Btn.FIRE);
+  for(let i=0;i<230;i++) step(a,'',Btn.FIRE);
+  assert.equal(m.bomb.state,'planted');
+  assert.notEqual(activeId(a.p),'c4');
+  ct.p.pos={...m.bomb.pos,y:0,z:m.bomb.pos.z-1};
+  step(ct,'',Btn.USE);
+  step(ct);
+  assert.ok(m.snapshot(a.p.id).ev.some(e=>e.k==='defusing'));
+  assert.equal(m.act,null);
+});

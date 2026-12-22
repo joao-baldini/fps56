@@ -205,6 +205,7 @@ export const RIFLE_KICK: Record<string, number> = { famas: 1.06, galil: 1.1, m4a
 }
 
 export const WEAPONS: Record<string, WeaponDef> = Object.fromEntries(list.map((w) => [w.id, w]));
+WEAPONS.c4 = { ...WEAPONS.knife, id: 'c4', name: 'C4', dmg: 0, draw: 0.45 };
 export const WEAPON_LIST = list;
 export const NADES = ['he', 'flash', 'smoke', 'molotov', 'inc', 'decoy'] as const;
 export type NadeId = (typeof NADES)[number];

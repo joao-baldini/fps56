@@ -59,6 +59,32 @@ export function buildWorld(map: GameMap, world: World): THREE.Group {
     for (const [n, a, k] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]] as [string, number[], number][]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
     const o = new THREE.Mesh(g, surface(m)); o.userData.mat = m; o.castShadow = o.receiveShadow = true; root.add(o);
   }
+  if (map.id === 'cais') for (const site of map.sites) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 512;
+    const paint = canvas.getContext('2d')!;
+    paint.strokeStyle = paint.fillStyle = '#d14e16';
+    paint.lineWidth = 10;
+    paint.setLineDash([42, 12]);
+    paint.strokeRect(6, 6, 500, 500);
+    paint.setLineDash([]);
+    paint.beginPath();
+    const x = site.name === 'A' ? 324 : 220;
+    paint.arc(x, 378, 90, 0, Math.PI*2);
+    paint.stroke();
+    paint.font = '900 135px "Archivo Variable",sans-serif';
+    paint.textAlign = 'center';
+    paint.fillText(site.name, x, 423);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const marking = new THREE.Mesh(new THREE.PlaneGeometry(site.x1-site.x0, site.z1-site.z0),
+      new THREE.MeshLambertMaterial({map:tex, transparent:true, opacity:0.78, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2}));
+    marking.position.set((site.x0+site.x1)/2, site.y+0.006, (site.z0+site.z1)/2);
+    marking.rotation.x = -Math.PI/2;
+    marking.receiveShadow = true;
+    root.add(marking);
+  }
   root.add(props(map.props), sky(map)); root.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
   return root;
 }

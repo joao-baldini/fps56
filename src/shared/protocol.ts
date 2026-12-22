@@ -100,7 +100,7 @@ export interface Snapshot {
 export type ClientAction =
   | { a: 'buy'; item: string }
   | { a: 'sell'; item: string }
-  | { a: 'drop' }
+  | { a: 'drop' | 'dropC4' }
   | { a: 'knife'; item: string }
   | { a: 'ready' }
   | { a: 'rematch' }
