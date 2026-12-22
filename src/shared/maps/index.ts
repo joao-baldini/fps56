@@ -136,9 +136,9 @@ function treino(): GameMap {
 
 const makers = { cais: () => cais(DAY), poeira, porto, jardim, ringue, medina: () => medina(DAY), usina: () => usina(DAY), orla: () => orla(DAY), ladeira: () => ladeira(DAY), treino };
 export type MapId = keyof typeof makers;
-export type MapKind = GameMap['kind'];
+export type MapKind = GameMap['kind'] | 'todos';
 /** Mapas de cada tipo; o modo diz qual tipo usa. */
-export const MAPS: Record<MapKind, MapId[]> = { duelo: ['poeira', 'porto', 'jardim', 'ringue'], grande: ['medina', 'usina', 'orla'], bomba: ['cais', 'ladeira', 'medina', 'usina', 'orla'], treino: ['treino'] };
+export const MAPS: Record<MapKind, MapId[]> = { duelo: ['poeira', 'porto', 'jardim', 'ringue'], grande: ['medina', 'usina', 'orla'], bomba: ['cais', 'ladeira', 'medina', 'usina', 'orla'], treino: ['treino'], todos: ['cais', 'ladeira', 'medina', 'usina', 'orla', 'poeira', 'porto', 'jardim', 'ringue'] };
 export const MAP_IDS: MapId[] = [...new Set(Object.values(MAPS).flat())];
 const cache = new Map<string, GameMap>();
 export function getMap(id: string): GameMap {

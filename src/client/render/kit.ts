@@ -85,6 +85,8 @@ export class Kit {
     const p = [[r, f0], [r + t, f0], [r + t, f1], [r, f1], [r, f0]].map(([a, b]) => new THREE.Vector2(a, b));
     return this.add(new THREE.LatheGeometry(p, 24).toNonIndexed().rotateX(-Math.PI / 2).translate(x, y, 0), color, f);
   }
+  /** Malha pronta, em metros e já com a cor de cada vértice. */
+  mesh(g: THREE.BufferGeometry, f: Finish): this { const q = g.clone(); q.scale(1 / this.s, 1 / this.s, 1 / this.s); this.bins[f].push(q); return this; }
   build(): THREE.Group {
     const o = new THREE.Group();
     for (const k of Object.keys(this.bins) as Finish[]) if (this.bins[k].length) {

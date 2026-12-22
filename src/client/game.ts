@@ -68,6 +68,7 @@ export class Game {
     else if (NADE_KEY[code]) this.sel = NADE_KEY[code];
     else if (code === 'Digit0') this.sel = this.me.nades.inc ? 'inc' : 'molotov';
     else if (code === 'KeyQ') this.sel = 'last';
+    else if (code === 'KeyN' && this.s.mode.practice) this.sel = 'noclip';
     else if (code === 'KeyF') this.vm.inspect();
     else if (code === 'KeyG') {
       // A ação confiável pode chegar antes do comando de seleção do convidado.
@@ -88,7 +89,7 @@ export class Game {
     if (down) { this.held |= f; this.tap |= f; } else this.held &= ~f;
   }
   wheel(d: number): void {
-    const p = this.me, o = [p.guns[0] ? '1' : '', p.guns[1] ? '2' : '', '3', NADES.some((n) => p.nades[n]) ? '4' : '', p.bomb ? '5' : ''].filter(Boolean), i = o.indexOf(p.slot === C4_SLOT ? '5' : p.slot === 5 ? '3' : String(p.slot));
+    const p = this.me, o = [p.guns[0] ? '1' : '', p.guns[1] ? '2' : '', '3', ...NADES.filter((n) => p.nades[n]), p.bomb ? '5' : ''].filter(Boolean), i = o.indexOf(p.slot === C4_SLOT ? '5' : p.slot === 4 ? p.nade : p.slot === 5 ? '3' : String(p.slot));
     this.sel = o[(i + (d > 0 ? 1 : o.length - 1)) % o.length];
   }
   look(mx: number, my: number): void {
@@ -185,7 +186,7 @@ export class Game {
 
     this.fx.setZones(s.zones, m.time); this.fx.update(dt);
     const d = normalize(S.map.theme.sunDir); this.lit += ((S.world.clear(eye, mad(eye, d, 40)) ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 8));
-    this.vm.update(p, dt, sp, { yaw: this.yaw, pitch: this.pitch }, this.lit, (a - 1) * DT);
+    this.vm.update(p, dt, p.noclip ? 0 : sp, { yaw: this.yaw, pitch: this.pitch }, this.lit, (a - 1) * DT);
     const show = p.alive && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
     this.pipe.render(this.scene, this.cam, show ? this.vm : null); this.hud.update(dt);
   }
@@ -222,7 +223,7 @@ export class Game {
       for (const t of list) { let o = pool.get(t.id); if (!o) { o = make(t); pool.set(t.id, o); this.scene.add(o); } move(t, o); }
       for (const [i, o] of pool) if (!list.some((t) => t.id === i)) { this.scene.remove(o); pool.delete(i); }
     };
-    sync(to.drops, this.drops, (d) => { const g = weaponModel(d.gun?.id ?? 'c4'); g.sil.visible = !d.gun?.alt; return g.root; }, (d, o) => { o.position.set(d.pos.x, d.pos.y + 0.03, d.pos.z); o.rotation.set(0, d.yaw, d.gun ? Math.PI / 2 : 0); });
+    sync(to.drops, this.drops, (d) => { const g = weaponModel(d.gun?.id ?? 'c4', true); g.sil.visible = !d.gun?.alt; return g.root; }, (d, o) => { o.position.set(d.pos.x, d.pos.y + 0.03, d.pos.z); o.rotation.set(0, d.yaw, d.gun ? Math.PI / 2 : 0); });
     sync(to.nades, this.nades, (n) => weaponModel(n.kind).root, (n, o) => {
       const l = this.s.from.nades.find((x) => x.id === n.id) ?? n, k = this.s.frac, sp = Math.hypot(n.vel.x, n.vel.y, n.vel.z);
       o.position.set(lerp(l.pos.x, n.pos.x, k), lerp(l.pos.y, n.pos.y, k), lerp(l.pos.z, n.pos.z, k)); o.rotation.x += dt * Math.min(9, sp * 1.4); o.rotation.z += dt * Math.min(5, sp);

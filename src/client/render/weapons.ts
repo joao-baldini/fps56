@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { Kit, type Finish } from './kit.ts';
+import { model as load } from './armas.ts';
 
 export interface WeaponModel {
   root: THREE.Group; mag: THREE.Group; slide: THREE.Group;
   /** Silenciador removível. */
   sil: THREE.Group;
-  muzzle: THREE.Vector3; /** Boca do cano sem silenciador. */ bare: THREE.Vector3; fore: THREE.Vector3; sight: number;
+  muzzle: THREE.Vector3; /** Boca do cano sem silenciador. */ bare: THREE.Vector3; fore: THREE.Vector3; sight: number; /** Quanto a arma desce na tela, para o cano mais alto não cobrir a visão. */ low: number;
 }
 type P = [number, number][];
-interface Info { muzzle: [number, number]; bare?: [number, number]; fore: [number, number]; sight: number }
+interface Info { muzzle: [number, number]; bare?: [number, number]; fore: [number, number]; sight: number; low?: number }
+let lod = false;
+const model = (id: string, k: Kit[]): void => load(id, k, lod);
 type Make = (b: Kit, m: Kit, s: Kit, x: Kit) => Info;
 
 const BLK = 0x26282b, GUN = 0x3a3d42, STEEL = 0x7b8088, BRIGHT = 0xb4b8bd, POLY = 0x2b2d30, GREY = 0x4a4e54, DARK = 0x17181a, WOOD = 0x7d4424, AKW = 0x8c3d22, TAN = 0xb69a6c, OLIVE = 0x5c6844, BRASS = 0xc79a45;
@@ -91,54 +94,26 @@ function pistol(b: Kit, m: Kit, s: Kit, o: Pist): Info {
 const make: Record<string, Make> = {
   // ---------------------------------------------------------------- fuzis
   ak47(b, m, s) {
-    const M = 0x2b2d30, D = 0x1d1f21, W = 0x54240f; b.edge = m.edge = 1.5;
-    // caixa estreita, tampa redonda e lisa, janela do ferrolho e o rebaixo sobre o carregador
-    b.side([[-4.6, 1.2], [21.4, 1.2], [21.6, 5.5], [-4.6, 5.5]], 2.8, M, 'steel', 0.2).lathe([[-4.5, 0], [-4.5, 0.62], [-4.1, 0.86], [-3.2, 0.98], [-2.4, 1], [19.4, 1], [19.4, 0]], 5.3, 0x303236, 'steel', 1.34, 2.1, 32);
-    b.box(2.72, 0.95, 8.6, [0, 5.5, -15], 0x8f9291, 'steel').box(2.84, 0.2, 24, [0, 5.42, -7.6], D, 'steel'); for (const q of [-1, 1]) b.box(0.06, 0.13, 7.4, [q * 1.4, 3.5, -17], D, 'poly').box(0.06, 0.13, 7.4, [q * 1.4, 1.9, -17], D, 'poly').box(0.06, 1.7, 0.13, [q * 1.4, 2.7, -13.3], D, 'poly').box(0.06, 1.7, 0.13, [q * 1.4, 2.7, -20.7], D, 'poly');
-    pins(b, 2.92, [[9, 2, 0.22], [7, 3.5, 0.22], [4.4, 2.3, 0.22], [20.6, 4.5, 0.22]], 0x55585b); pins(b, 2.98, [[2.2, 3, 0.36], [-1.8, 3, 0.52]], D); pins(b, 3.04, [[-1.8, 3, 0.28]], 0x6a6d70); b.side([[2.4, 3.4], [2.4, 3.85], [11, 4.3], [12.2, 4.1], [11, 3.8]], 0.26, 0x4a4d50, 'steel', 0.05, 1.49);
-    // coronha e punho
-    b.side([[-4.3, 0.9], [-4.3, 4.2], [-8, 4.1], [-25.2, 2.2], [-24.5, -6.2], [-10.5, -0.6]], 2.65, W, 'wood', 0.8).side([[-25, 2.5], [-26.4, 2], [-25.4, -6.6], [-24.3, -6.4]], 2.75, D, 'steel', 0.25).side([[-4.2, 1.2], [-6, 1.4], [-6, 4.8], [-4.2, 5.2]], 2.1, M, 'steel', 0.2);
-    b.side([[2.6, 1.2], [-3.9, 1.2], [-3.6, -1.6], [-4.4, -5], [-4.7, -8.4], [-4.1, -9.5], [-1.8, -9.6], [-1.1, -8.7], [-0.9, -5.6], [0.5, -2.6], [2.4, -1]], 2.5, W, 'wood', 0.75); pins(b, 2.56, [[-1.2, -2.6, 0.24], [-2.8, -7.2, 0.24]], DARK);
-    // guarda-mão ovalado e fino, com a tampa do tubo de gás por cima
-    b.lathe([[22, 0], [22, 0.9], [22.6, 1], [25, 1.06], [28.5, 1], [36.8, 0.88], [37.4, 0.8], [37.4, 0]], 3.6, W, 'wood', 1.8, 2.35, 28).lathe([[27, 0], [27, 0.94], [27.6, 1], [36, 0.98], [36.6, 0.88], [36.6, 0]], 6.5, W, 'wood', 1.32, 1.34, 24).box(2.8, 0.32, 9.6, [0, 5.75, -32], D, 'steel');
-    for (const f of [30, 33.4]) b.box(2.7, 0.36, 2, [0, 6.35, -f], D, 'poly'); b.side([[37.2, 1.6], [38.2, 2], [38.2, 7.4], [37.2, 7.7]], 2.8, D, 'steel', 0.25);
-    // alça de mira baixa: bloco, lâmina e entalhe pequeno
-    b.side([[27.1, 5], [27.1, 7.5], [25.6, 7.9], [19.6, 7.5], [19.6, 5]], 2, D, 'steel', 0.2).side([[26.6, 7.7], [19.6, 7.6], [19.4, 8.05], [26.4, 8]], 1, M, 'steel', 0.06).box(1.5, 0.34, 0.8, [0, 7.95, -21.4], D, 'steel'); for (const q of [-1, 1]) b.box(0.3, 0.36, 0.35, [q * 0.3, 8.2, -19.7], D, 'steel');
-    // cano, tubo de gás e vareta
-    b.tube(38, 59.6, 4.2, 0.62, M, 'steel').tube(38, 46.4, 6.5, 0.62, D, 'steel').side([[45.4, 3.5], [45.4, 7], [46.2, 7.4], [47.1, 6.9], [48.2, 5], [48.2, 3.5]], 1.35, D, 'steel', 0.2).rod([0, 3.1, -38], [0, 3.1, -58.4], 0.2, 0.2, 0x4a4d50, 'steel', 6).tube(59.4, 61.4, 4.2, 0.8, D, 'steel').tube(61.35, 61.45, 4.2, 0.36, 0x050505, 'glow');
-    // massa de mira: base fina, duas orelhas curvas e o pino
-    b.side([[55.9, 3.4], [56.8, 5], [57.6, 5.7], [59.2, 5.7], [59.4, 3.4]], 1, D, 'steel', 0.18); for (const q of [-1, 1]) b.bar([[q * 0.22, 5.6], [q * 0.42, 5.6], [q * 0.6, 6.2], [q * 0.55, 7.1], [q * 0.41, 7.1], [q * 0.45, 6.25]], 58, 59, D, 'steel', 0.04);
-    b.rod([0, 5.6, -58.5], [0, 6.9, -58.5], 0.1, 0.08, 0x5a5d60, 'steel', 8);
-    guard(b, 1.7, 8.1, D, 1.2); b.side([[8.3, 1.2], [9.4, 1.2], [9.3, -1.4], [8.8, -2], [8.4, -1.2]], 0.7, D, 'steel', 0.1);
-    s.box(0.4, 0.42, 8.2, [1.26, 5.75, -14.8], 0x8d9093, 'steel').rod([1.24, 5.7, -11.4], [2.85, 5.85, -11.2], 0.32, 0.38, 0x8d9093, 'steel'); banana(m, 10, 1.1, 2.25, 6, 18.2, 9.2, 0x26282b);
-    return { muzzle: [61.5, 4.2], fore: [30, 1.4], sight: 8.4 };
+    model('ak47', [b, m, s]); return { muzzle: [59, 4.2], fore: [29, 0.9], sight: 9.9, low: 0.5 };
   },
   m4a4(b, m, s) {
-    const M = 0x454a54, L = 0x666d7a, D = 0x2c2f35; b.edge = m.edge = 1.7; m4(b, m, s, M, L, D, 0x4c515c);
-    // guarda-mão com capas segmentadas nos quatro lados
-    b.bar([[-1.8, 2.8], [1.8, 2.8], [1.8, 6.6], [-1.8, 6.6]], 14.6, 33, DARK, 'steel', 0.1); const n = 7, step = 18 / n;
-    for (let i = 0; i < n; i++) { const a = 14.9 + i * step, z = a + step - 0.34; for (const q of [-1, 1]) b.bar([[q * 1.6, 2.9], [q * 2.3, 3.4], [q * 2.6, 4.1], [q * 2.6, 5.3], [q * 2.3, 6], [q * 1.6, 6.5]], a, z, M, 'steel', 0.18); for (const [y, q] of [[6.6, 1], [2.8, -1]]) b.bar([[-1.5, y], [-1.2, y + q * 0.8], [1.2, y + q * 0.8], [1.5, y], [1.1, y - q * 0.3], [-1.1, y - q * 0.3]], a, z, D, 'steel', 0.12); }
-    b.lathe([[13.3, 0], [13.3, 2.4], [13.8, 2.65], [15, 2.65], [15, 1.8]], 4.7, L); for (let i = 0; i < 18; i++) { const a = (i / 18) * 6.283; b.box(0.4, 0.4, 1.3, [Math.cos(a) * 2.6, 4.7 + Math.sin(a) * 2.6, -14.4], D, 'steel', [0, 0, 0]); }
-    // cano e massa de mira triangular na ponta
-    b.tube(33, 44.2, 4.7, 0.78, L, 'steel').tube(33, 34.4, 4.7, 1.2, D, 'steel').tube(39.6, 41, 4.7, 1.05, D, 'steel').lathe([[43.4, 0.9], [43.4, 1.15], [44, 1.28], [44.7, 1.15], [44.7, 0.6]], 4.7, L).tube(44.6, 44.75, 4.7, 0.62, 0x050505, 'glow');
-    b.side([[33.2, 5], [33.2, 7], [36.9, 11], [38.2, 11.6], [39.6, 11.2], [40, 3.6], [38.8, 3.6], [38.4, 5.4]], 1.2, D, 'steel', 0.16, 0, [[[34.9, 6.9], [37.6, 9.8], [38.5, 9.8], [38.6, 6.9]]]); b.rod([0, 11.4, -38.6], [0, 12.2, -38.6], 0.2, 0.16, L, 'steel', 8);
-    // alça de mira dobrável: duas orelhas redondas e o orifício
-    rail(b, -4.4, 14, 7.5, D, 1.8); b.box(1.9, 0.7, 2.4, [0, 8.6, -0.6], D, 'steel'); for (const q of [-1, 1]) b.rod([q * 0.5, 10.2, -0.6], [q * 0.82, 10.2, -0.6], 0.72, 0.72, M, 'steel', 18).box(0.32, 1.6, 1, [q * 0.66, 9.3, -0.6], M, 'steel');
-    b.ring(0.3, 0.9, 10.2, 0.26, 0.26, D).box(0.6, 1, 0.4, [0, 9.2, -0.6], D, 'steel'); return { muzzle: [44.8, 4.7], fore: [24, 1.7], sight: 10.2 };
+    model('m4a4', [b, m, s]); const L = 0x7b8088, M = 0x454a54, D = 0x2c2f35;
+    // retoques sobre o modelo: emenda das duas metades, pinos, soltura do pente, retém e defletor
+    line(b, -4.8, 15.6, 5.62, 2.86, DARK, 0.14); pins(b, 2.84, [[-1.4, 4.6, 0.36], [1.6, 4.4, 0.24], [4.7, 3.8, 0.24]], L); pins(b, 2.98, [[14.4, 4.4, 0.38]], L);
+    b.rod([1.3, 3.4, -8.1], [1.72, 3.4, -8.1], 0.5, 0.46, L, 'steel', 14).side([[9.2, 2.7], [9.2, 4.1], [9.6, 4.3], [14, 3.2], [14, 2.8]], 0.16, M, 'steel', 0.05, 1.42).side([[5.2, 6.4], [5.2, 8], [6.3, 7.6], [6.5, 6.5]], 0.8, M, 'steel', 0.15, 1.5).box(0.2, 0.24, 8.4, [1.62, 6.1, -10.8], L, 'steel');
+    b.rod([-1.3, 5, -8.8], [-1.8, 5, -8.8], 0.62, 0.55, L, 'steel', 14).box(0.3, 1.9, 0.5, [-1.55, 3.9, -8.7], L, 'steel').box(0.34, 0.5, 2.6, [-1.55, 2.5, -10.6], L, 'steel'); for (const [y, w] of [[3.7, 3.4], [3.2, 2.6], [1.2, 3]]) b.box(0.04, 0.16, w, [-1.41, y, -12.6 + w * 0.1], L, 'poly');
+    // punho com textura, coronha com nervuras, trava, rasgo da bandoleira e soleira de borracha
+    for (let i = 0; i < 7; i++) b.box(2.94, 0.16, 2.2, [0, -2.6 - i * 0.8, 1.2 + i * 0.46], DARK, 'poly', [0.24, 0, 0]);
+    for (let i = 0; i < 3; i++) b.box(1.86, 0.18, 11, [0, 5.1 - i * 0.8, 17.2], DARK, 'poly'); b.side([[-10, 3.4], [-14, 3.2], [-17, 1.4], [-16.2, 0.8], [-13.4, 2], [-10, 2.2]], 1, M, 'poly', 0.2).box(1.8, 0.7, 2.6, [0, 1.8, 23.4], DARK, 'poly'); pins(b, 1.86, [[-10.6, 3.2, 0.36]], L);
+    b.side([[-26.2, 8.3], [-27.6, 8], [-28, 7], [-28, -5], [-27.2, -5.7], [-26.2, -5.4]], 2.5, DARK, 'poly', 0.3); for (let i = 0; i < 9; i++) b.box(2.3, 0.3, 0.2, [0, 6.6 - i * 1.4, 28], GREY, 'poly');
+    // anel do guarda-mão, cano em degraus, rasgos do quebra-chamas e pino da massa de mira
+    b.lathe([[15.2, 1.4], [15.2, 2], [15.7, 2.2], [16.5, 2.2], [16.5, 1.4]], 7, D).tube(42.8, 43.6, 7, 1, D, 'steel').tube(50.05, 50.2, 7, 0.5, 0x050505, 'glow'); for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + 0.5; b.box(0.3, 0.3, 1.9, [Math.cos(a) * 0.95, 7 + Math.sin(a) * 0.95, -48.4], DARK, 'poly', [0, 0, 0]); }
+    b.rod([0, 11, -40.4], [0, 12.5, -40.4], 0.14, 0.1, BRIGHT, 'steel', 8); return { muzzle: [50.2, 7], fore: [27, 4], sight: 12.6, low: 2 };
   },
   m4a1s(b, m, s, x) {
-    const M = 0x212326, L = 0x2c2f34, D = 0x17181a; b.edge = m.edge = x.edge = 2; m4(b, m, s, M, L, D, 0x26282b);
-    // guarda-mão redondo e fino, com anéis rasos
-    const h: P = [[14.6, 0]]; for (let i = 0; i < 12; i++) { const f = 14.6 + i * 1.4; h.push([f, 2.05], [f + 0.2, 2.28], [f + 1, 2.28], [f + 1.2, 2.05]); } h.push([31.5, 1.95], [31.5, 0.8]);
-    b.lathe(h, 4.7, L, 'poly', 0.95, 1.05, 28).lathe([[13.2, 0], [13.2, 2.3], [13.8, 2.55], [14.7, 2.45], [14.7, 1.7]], 4.7, M).lathe([[31.3, 0.8], [31.3, 2.15], [32, 1.95], [32, 0.6]], 4.7, M);
-    // cano em degraus e massa de mira em A
-    b.tube(32, 41.6, 4.7, 0.64, M, 'steel').tube(37, 38, 4.7, 0.85, L, 'steel').side([[31.9, 5], [31.9, 5.8], [34.2, 9.6], [35.6, 9.6], [36.2, 5.4], [36.2, 3.8], [32.6, 3.8]], 1, M, 'steel', 0.14, 0, [[[33.2, 6], [34.6, 8.5], [35, 8.5], [35.4, 6]]]).side([[33, 3.9], [37.4, 3.9], [37.4, 3.1], [36.6, 2.9], [34, 3.1]], 0.7, M, 'steel', 0.1);
-    for (const q of [-1, 1]) b.side([[34.2, 9.3], [35.7, 9.3], [35.4, 10.7], [34.6, 10.7]], 0.22, M, 'steel', 0.05, q * 0.46); b.rod([0, 9.4, -35], [0, 10.4, -35], 0.12, 0.1, STEEL, 'steel', 8); hider(b, 41, 45, 4.7, 0.85, M);
-    x.lathe([[41.2, 0.5], [41.2, 1.25], [41.9, 1.5], [55, 1.5], [55, 1.4], [55.4, 1.4], [55.4, 1.54], [56.6, 1.54], [57.1, 1.32], [57.1, 0.6]], 4.7, L).lathe([[43.4, 1.54], [43.4, 1.56], [43.9, 1.56], [43.9, 1.54]], 4.7, D).tube(57.05, 57.15, 4.7, 0.6, 0x050505, 'glow');
-    // alça de transporte: barra fina sobre um vão grande, com a alça de mira pequena atrás
-    b.side([[13.8, 7.1], [13.6, 7.9], [11.6, 10.4], [-3.6, 11], [-4.4, 10.4], [-3.9, 7.1]], 1.1, M, 'steel', 0.26, 0, [[[12.1, 8], [10.8, 9.5], [-1.3, 9.9], [-2.3, 9.2], [-2.3, 8]]]); b.box(0.36, 0.12, 11, [0, 10.7, -5.4], D, 'poly');
-    b.rod([-1.15, 10.2, 2.7], [1.35, 10.2, 2.7], 0.52, 0.52, L, 'steel', 16).rod([1.3, 10.2, 2.7], [1.6, 10.2, 2.7], 0.62, 0.62, D, 'steel', 14); for (const q of [-1, 1]) b.side([[-1.8, 10.7], [-3.6, 10.7], [-3.3, 11.8], [-2.2, 11.8]], 0.24, M, 'steel', 0.05, q * 0.5); b.ring(-2.9, -2.5, 11.4, 0.2, 0.2, D);
-    return { muzzle: [57.1, 4.7], bare: [45, 4.7], fore: [22, 2], sight: 11.4 };
+    const L = 0x2a2c30, D = 0x17181a; model('m4a1s', [b, m, s]);
+    x.lathe([[41.6, 0.6], [41.6, 1.3], [42.3, 1.62], [55.4, 1.62], [55.4, 1.5], [55.8, 1.5], [55.8, 1.66], [57.2, 1.66], [57.7, 1.42], [57.7, 0.6]], 6.1, L).lathe([[43.8, 1.66], [43.8, 1.68], [44.3, 1.68], [44.3, 1.66]], 6.1, D).tube(57.65, 57.75, 6.1, 0.62, 0x050505, 'glow');
+    return { muzzle: [57.8, 6.1], bare: [46, 6.1], fore: [25, 3], sight: 12.4, low: 1.5 };
   },
   galil(b, m, s) {
     b.side([[-9, 1], [15, 1], [15, 5.2], [-9, 5.2]], 3.3, GUN, 'steel', 0.3).side([[-9, 5], [13, 5], [12.4, 7.2], [-7.6, 7.2], [-9, 6]], 2.9, BLK, 'steel', 0.5); pins(b, 3.4, [[-6.6, 2.2], [1.4, 3], [13.6, 2.4]]);
@@ -322,23 +297,6 @@ const make: Record<string, Make> = {
   },
 };
 
-/** AR-15 comum à M4A4 e à M4A1-S. */
-/** Caixa, punho, coronha retrátil e carregador comuns à M4A4 e à M4A1-S. M = metal, L = claro, D = escuro. */
-function m4(b: Kit, m: Kit, s: Kit, M: number, L: number, D: number, mag: number): void {
-  // parte de baixo com o poço do carregador; parte de cima arredondada
-  b.side([[-5, 2], [-3.6, 0.9], [6.2, 0.9], [6.7, -3], [14.2, -3.5], [14.4, 3.8], [-5, 4]], 2.3, M, 'steel', 0.25).side([[-5, 3.7], [14.4, 3.7], [14.4, 6.7], [13.6, 7.3], [-5, 7.3]], 2.4, L, 'steel', 0.75).box(2.44, 0.12, 19, [0, 3.85, -4.8], DARK, 'poly').side([[6.5, -2.7], [14.4, -3.2], [14.4, -3.9], [6.5, -3.4]], 2.5, M, 'steel', 0.15);
-  // esquerda: retém do ferrolho, seletor e pinos; direita: janela, avanço e soltura do carregador
-  b.rod([-1.1, 5, -8.6], [-1.5, 5, -8.6], 0.6, 0.54, L, 'steel', 16).box(0.35, 1.9, 0.5, [-1.28, 3.7, -8.5], L, 'steel').box(0.4, 0.55, 2.6, [-1.25, 1.4, -10.4], L, 'steel').rod([-1.05, 2.4, -1.4], [-1.45, 2.4, -1.4], 0.52, 0.46, L, 'steel', 14).side([[-0.4, 2.1], [3.2, 2.3], [3.2, 2.7], [-0.4, 2.8]], 0.3, L, 'steel', 0.06, -1.32);
-  pins(b, 2.42, [[-3.6, 2.9, 0.34], [13.2, 3, 0.36], [5, 2.7, 0.24], [2.6, 3.1, 0.24]], L); b.box(0.2, 1.5, 6, [1.16, 5.4, -8.4], DARK, 'steel').box(0.34, 0.4, 6.4, [1.25, 4.6, -8.4], M, 'steel').rod([0.9, 5.3, 0.6], [1.9, 5.4, 1.5], 0.5, 0.45, M, 'steel').rod([1.05, 1.5, -8.2], [1.4, 1.5, -8.2], 0.5, 0.5, L, 'steel');
-  b.side([[2.2, 1.6], [-4.6, 1.6], [-4.4, -0.6], [-6, -5], [-7, -9.4], [-6.2, -10.4], [-2.6, -10.6], [-1.9, -9.6], [-0.7, -5.8], [0.5, -5], [0.1, -3.8], [1.5, -1.2]], 2.3, D, 'poly', 0.7); for (let i = 0; i < 5; i++) b.box(2.36, 0.16, 2.4, [0, -4.8 - i * 0.95, 3.2 + i * 0.32], DARK, 'poly', [0.24, 0, 0]);
-  guard(b, 1.6, 6.7, D, 1);
-  // tubo, porca e coronha com o vão triangular
-  b.tube(-20, -5, 5.4, 1.15, L, 'steel').tube(-6.4, -5, 5.4, 1.5, M, 'steel').tube(-7.4, -6.8, 5.4, 1.36, D, 'steel');
-  b.side([[-11.4, 7.1], [-26.4, 7.2], [-28, 6.4], [-28.5, -6.4], [-26.8, -7.4], [-25.4, -6.6], [-19.8, 1.2], [-15, 1.4], [-12.6, 3], [-11.4, 3.4]], 2.4, D, 'poly', 0.6, 0, [[[-21.6, 1.8], [-26.4, 2.2], [-26.7, -4.2]]]).side([[-14, 2], [-19.6, 1.6], [-23.2, -1.8], [-21.8, -2.5], [-18, -0.1], [-14, 0.3]], 1.3, M, 'poly', 0.2).side([[-27.8, 6.6], [-28.9, 6.2], [-29.4, -6.4], [-28.2, -6.8]], 2.5, DARK, 'poly', 0.3);
-  for (let i = 0; i < 3; i++) b.box(2.44, 0.2, 10.6, [0, 6 - i * 0.9, 19], DARK, 'poly'); pins(b, 2.46, [[-15.4, 2.2, 0.36]], L);
-  s.box(2.3, 0.4, 0.9, [0, 7.1, 5.2], D, 'steel').box(0.8, 0.4, 5, [0, 7, 3], D, 'steel'); banana(m, 7.4, 0.2, 1.95, 6.2, 15.6, 2.6, mag);
-}
-
 // ---------------------------------------------------------------- granadas
 /** Capacete do detonador com alavanca e argola. */
 function fuse(b: Kit, y: number, r: number): void { b.rod([0, y, 0], [0, y + 2, 0], r, r * 0.8, STEEL, 'steel').box(1.5, 0.5, 3, [0, y + 2.2, 0.8], STEEL, 'steel').box(1.4, 7, 0.36, [0, y - 1.4, 2.9], STEEL, 'steel', [-0.1, 0, 0]).add(new THREE.TorusGeometry(1.1, 0.16, 6, 16).translate(1.9, y + 1.2, 0), BRIGHT, 'steel'); }
@@ -354,12 +312,13 @@ make.molotov = (b) => {
 };
 
 const cache = new Map<string, WeaponModel>();
-export function weaponModel(id: string): WeaponModel {
-  let w = cache.get(id);
+/** far = versão com menos triângulos, para as armas nas mãos dos outros e no chão. */
+export function weaponModel(id: string, far = false): WeaponModel {
+  const key = far ? `${id}-longe` : id; let w = cache.get(key); lod = far;
   if (!w) {
     const k = [new Kit(0.01), new Kit(0.01), new Kit(0.01), new Kit(0.01)] as const, i = make[id](...k), root = new THREE.Group(), g = k.map((q) => q.build()), v = ([f, y]: [number, number]) => new THREE.Vector3(0, y / 100, -f / 100);
     ['corpo', 'mag', 'slide', 'sil'].forEach((n, j) => { g[j].name = n; root.add(g[j]); });
-    w = { root, mag: g[1], slide: g[2], sil: g[3], muzzle: v(i.muzzle), bare: v(i.bare ?? i.muzzle), fore: v(i.fore), sight: i.sight / 100 }; cache.set(id, w);
+    w = { root, mag: g[1], slide: g[2], sil: g[3], muzzle: v(i.muzzle), bare: v(i.bare ?? i.muzzle), fore: v(i.fore), sight: i.sight / 100, low: (i.low ?? 0) / 100 }; cache.set(key, w);
   }
   const root = w.root.clone(), get = (n: string) => root.getObjectByName(n) as THREE.Group;
   return { ...w, root, mag: get('mag'), slide: get('slide'), sil: get('sil') };

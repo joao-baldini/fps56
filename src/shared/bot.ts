@@ -3,7 +3,7 @@ import { Btn, DT, U } from './constants.ts';
 import { type Vec3, v3, angDiff, anglesTo, clamp, clone, dirFrom, dist, dist2d, dot, len2d, mad, normalize, rng, sub, DEG } from './math.ts';
 import { joints } from './combat.ts';
 import { activeGun, activeWeapon, eyePos, inaccuracy, type Cmd, type PlayerState } from './player.ts';
-import type { NadeId, WeaponDef } from './weapons.ts';
+import { sells, type NadeId, type WeaponDef } from './weapons.ts';
 import { stepNade, throwNade } from './nades.ts';
 import type { Brain, Client, Match } from './match.ts';
 import type { Nav } from './nav.ts';
@@ -67,9 +67,9 @@ export class Bot implements Brain {
     this.yaw = c.p.yaw; this.pitch = 0; this.seen = 0; this.lost = 9; this.known = null; this.knownAt = -99; this.path = []; this.goal = null; this.key = ''; this.holdUntil = 0; this.throwing = null; this.track = []; this.burst = 0; this.pauseUntil = 0; this.hurtFrom = null; this.hurtAt = -99; this.backTo = null; this.used.clear(); this.checked.clear(); this.tree.reset();
     this.buyAt = m.time + 0.6 + this.r() * 1.5; this.bought = false; this.nadeAt = 0; this.calc = null; this.ready = [];
     if (m.free) {
-      const pick = (l: string[]) => l[Math.floor(this.r() * l.length)], sniper = this.r() < 0.1;
-      c.pref.guns = [sniper ? pick(['awp', 'awp', 'ssg08']) : pick(['ak47', 'ak47', 'ak47', 'm4a4', 'm4a1s', 'm4a1s', 'galil', 'famas', 'aug', 'sg553', 'mp9', 'p90']), pick(['deagle', 'usp', 'glock', 'p250', 'fiveseven', 'tec9'])];
-      c.pref.nades = (['flash', 'he', 'smoke', 'molotov'] as NadeId[]).filter(() => m.map.id === 'cais' || this.r() < this.sk.nade + 0.2);
+      const k = m.kit(c), pick = (all: string[]) => { const l = m.split ? all.filter((x) => sells(m.side(c.p.team), x)) : all; return l[Math.floor(this.r() * l.length)]; }, sniper = this.r() < 0.1;
+      k.guns = [sniper ? pick(['awp', 'awp', 'ssg08']) : pick(['ak47', 'ak47', 'ak47', 'm4a4', 'm4a1s', 'm4a1s', 'galil', 'famas', 'aug', 'sg553', 'mp9', 'p90']), pick(['deagle', 'usp', 'glock', 'p250', 'fiveseven', 'tec9'])];
+      k.nades = (['flash', 'he', 'smoke', m.split && m.side(c.p.team) === 1 ? 'inc' : 'molotov'] as NadeId[]).filter(() => m.map.id === 'cais' || this.r() < this.sk.nade + 0.2);
     }
   }
   onHurt(from: Vec3): void { this.hurtFrom = clone(from); this.hurtAt = this.t; }
@@ -87,7 +87,7 @@ export class Bot implements Brain {
     if (q.buy === 'eco') { if (this.r() < 0.35 && p.money > 1400) buy(this.r() < 0.5 ? 'p250' : 'deagle'); return; }
     if (!p.guns[0]) {
       if (q.awp === p.id && p.money >= 5750) buy('awp');
-      else if (q.buy === 'cheia' && p.money >= (atk ? 3700 : 4100)) buy(atk ? 'ak47' : this.r() < 0.55 ? 'm4a1s' : 'm4a4');
+      else if (q.buy === 'cheia' && p.money >= (atk ? 3700 : 3900)) buy(atk ? 'ak47' : this.r() < 0.55 ? 'm4a1s' : 'm4a4');
       else if (p.money >= 2800) buy(atk ? 'galil' : 'famas'); else if (p.money >= 1900) buy(atk ? 'mac10' : 'mp9'); else if (p.money >= 1100) buy('deagle');
     }
     if (p.money >= 1000) buy('helmet'); else if (p.money >= 650) buy('vest'); if (p.money >= 400) kit(); nades(0);

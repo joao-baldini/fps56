@@ -78,9 +78,9 @@ export class LocalSession extends Session {
   private bot(t: number, n: 1 | -1): void {
     const M = this.match, l = this.side(t), b = l.find((c) => c.brain && !c.p.alive) ?? l.find((c) => c.brain); if (!this.mode.custom && !this.mode.dm || this.mode.train) return;
     if (n > 0) { if (l.length >= MAX_TEAM) return; M.slots[t] = Math.max(M.slots[t], l.length + 1); if (ai) this.add(t); else void loadBots().then(() => { if (!this.closed && this.side(t).length < M.slots[t]) this.add(t); }, () => {}); }
-    else if (b && l.length > 1) { M.slots[t] = Math.max(1, l.length - 1); M.removePlayer(b.p.id); }
+    else if (b && (l.length > 1 || this.mode.practice)) { M.slots[t] = Math.max(this.mode.practice ? 0 : 1, l.length - 1); M.removePlayer(b.p.id); }
   }
-  get full(): boolean { const s = this.match.slots; return this.guests.length + 1 >= (this.mode.custom && !this.duel ? MAX_TEAM * 2 : s[0] + s[1]); }
+  get full(): boolean { const s = this.match.slots; return this.guests.length + 1 >= ((this.mode.custom && !this.duel) || this.mode.practice ? MAX_TEAM * 2 : s[0] + s[1]); }
   /** Alguém entrou, a qualquer momento, no lugar de um bot. Equipes de tamanhos diferentes: fica com o anfitrião enquanto couber; iguais: equilibra, exceto no cooperativo de bomba. */
   join(name: string, w: Wire): void {
     const M = this.match, people = (t: number) => this.side(t).filter((c) => !c.brain).length, room = (t: number) => people(t) < M.slots[t], mine = this.self.p.team, even = M.slots[0] === M.slots[1];
@@ -99,7 +99,7 @@ export class LocalSession extends Session {
   private pull(): void { this.from = this.to; this.prevMe = this.me; this.snap = this.to = copy(this.match.snapshot(this.self.p.id)); this.me = this.snap.you!; this.queue.push(...this.snap.ev); }
   private drop(g: Guest): void {
     if (this.closed || !this.guests.includes(g)) return; this.guests = this.guests.filter((x) => x !== g); if (this.duel) this.closed = 'saiu';
-    const t = g.c.p.team; if (!this.closed && ai && this.bots) this.add(t); this.match.hold = !this.duel; this.match.removePlayer(g.c.p.id); g.wire.close(); if (!this.closed) this.fill();
+    const t = g.c.p.team; if (this.mode.practice) this.match.slots[t]--; else if (!this.closed && ai && this.bots) this.add(t); this.match.hold = !this.duel; this.match.removePlayer(g.c.p.id); g.wire.close(); if (!this.closed) this.fill();
   }
 
   step(c: Cmd): void {
@@ -115,7 +115,7 @@ export class LocalSession extends Session {
     for (const g of this.guests) if (now - g.heard > TIMEOUT) this.drop(g);
   }
   act(a: ClientAction): void {
-    if (a.a === 'bot') this.bot(a.team, a.n); else if (a.a === 'restart') { if (this.side(0).length && this.side(1).length) { this.match.emit({ k: 'restart' }); this.match.begin(); } } else { this.match.action(this.self.p.id, a); if (a.a === 'team') this.fill(); }
+    if (a.a === 'bot') this.bot(a.team, a.n); else if (a.a === 'restart') { if (this.mode.practice || (this.side(0).length && this.side(1).length)) { this.match.emit({ k: 'restart' }); this.match.begin(); } } else { this.match.action(this.self.p.id, a); if (a.a === 'team') this.fill(); }
     const f = this.from, p = this.prevMe; this.pull(); this.from = f; this.prevMe = p; }
   override leave(): void { this.closed ||= 'fim'; for (const g of this.guests) g.wire.close(); }
 }
@@ -145,7 +145,7 @@ export class GuestSession extends Session {
   private predict(p: PlayerState, c: Cmd, live: boolean): void {
     const m = this.snap.m, say = (e: GameEvent) => { if (live) this.queue.push(e); };
     stepPlayer(p, c, this.world, DT, {
-      frozen: m.phase === 'freeze' || m.phase === 'wait' || m.phase === 'over', locked: m.act?.pid === p.id, infiniteReserve: !this.mode.rounds,
+      frozen: m.phase === 'freeze' || m.phase === 'wait' || m.phase === 'over', locked: m.act?.pid === p.id, infiniteReserve: !this.mode.rounds, endless: this.mode.practice, noclip: this.mode.practice,
       others: this.snap.players.filter((o) => o.id !== p.id && o.alive && (!this.mode.dm || o.team !== p.team)), onShot: (_, s) => say({ k: 'shot', p: p.id, w: s.weapon.id, o: s.origin, d: s.dirs, hit: false, quiet: false, n: p.shots }),
       onReload: () => say({ k: 'reload', p: p.id }), onDry: () => say({ k: 'dry', p: p.id }), onAlt: () => say({ k: 'alt', p: p.id }),
     });

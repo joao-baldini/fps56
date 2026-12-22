@@ -1,0 +1,12 @@
+/** Equipamento da loja, desenhado para o jogo: silhueta cheia, com os detalhes recortados na cor do fundo. */
+const VEST = 'M17 4h10c.4 6.500 2.200 10 5 10s4.600-3.500 5-10h10c.3 7.500 2.700 12.500 8.500 16-2.200 6-3 12.500-2.700 20L53 56c-6.200 3-13 4.500-21 4.500S17.200 59 11 56l.2-16c.3-7.500-.5-14-2.700-20C14.300 16.500 16.700 11.500 17 4z';
+const vest = `<path fill="currentColor" d="${VEST}"/><g fill="none" stroke="var(--tile,#e9eceb)" stroke-width="2.200" stroke-linecap="round"><path d="M17 26.500h30M15.500 33h33M15.500 39.500h33"/><path stroke-width="1.700" d="M23.500 26.500v13M32 26.500v13M40.500 26.500v13"/></g><path fill="none" stroke="var(--tile,#e9eceb)" stroke-width="2.200" stroke-linejoin="round" d="M17.500 46h11v8.500M46.500 46h-11v8.500"/><path fill="var(--tile,#e9eceb)" d="M18.500 9.500h7v2.200h-7zM38.500 9.500h7v2.200h-7z"/>`;
+const helmet = '<path fill="currentColor" d="M10 27.500C10 13 19 4 32 4s22 9 22 23.500c0 2.600-.4 5.200-1 7.500h-7.500c-1.200-4.500-3-6.500-6-7H24.500c-3 .5-4.800 2.500-6 7H11c-.6-2.300-1-4.900-1-7.500z"/><path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" d="M15.500 35c1 8 5 14.500 11 17h11c6-2.500 10-9 11-17"/><path fill="none" stroke="var(--tile,#e9eceb)" stroke-width="2.200" stroke-linecap="round" d="M14.500 21.500C22 18.600 42 18.600 49.500 21.500M32 7.500v7"/>';
+const kit = '<path fill="currentColor" d="M27.300 25.200 20.600 8.600c-.9-2.300.2-4.400 2.300-5.200l8.400 18.200zM36.700 25.200l6.700-16.600c.9-2.300-.2-4.400-2.300-5.200l-8.400 18.200z"/><circle cx="32" cy="28" r="7" fill="currentColor"/><circle cx="32" cy="28" r="2.500" fill="var(--tile,#e9eceb)"/><path fill="none" stroke="currentColor" stroke-width="7.200" stroke-linecap="round" d="M28.500 32.500C19 39 15.500 47 17 58M35.500 32.500C45 39 48.500 47 47 58"/><path fill="none" stroke="var(--tile,#e9eceb)" stroke-width="1.800" stroke-linecap="round" d="M18.300 45.500l5 2.200M16.600 51l5 .8M45.700 45.500l-5 2.200M47.400 51l-5 .8"/>';
+const svg = (box: string, body: string, title: string): string => `<svg class="gear" viewBox="${box}" aria-hidden="true"><title>${title}</title>${body}</svg>`;
+
+export const GEAR_ICON: Record<string, string> = {
+  vest: svg('0 0 64 64', vest, 'Colete'),
+  helmet: svg('0 0 112 64', `${vest}<g transform="translate(56 6) scale(.88)">${helmet}</g>`, 'Colete e capacete'),
+  kit: svg('0 0 64 64', kit, 'Kit de desarme'),
+};

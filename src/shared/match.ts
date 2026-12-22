@@ -2,7 +2,7 @@ import { PRO_TEAMS } from './skills.ts';
 import { DT, TICK_RATE, MAX_MONEY, Btn, HULL, STAND_H, CROUCH_H, RUN_SPEED, U } from './constants.ts';
 import { type Vec3, v3, clone, dist, dist2d, dirFrom, dot, lerpV, lerpAngle, lerp, mad, normalize, rng, scale, sub, len, len2d, clamp } from './math.ts';
 import { KNIFE_IDS, knifeId } from './knives.ts';
-import { GEAR, GUN_LADDER, NADES, NADE_MAX, NADE_TOTAL, WEAPONS, noNades, type NadeId, type WeaponDef } from './weapons.ts';
+import { GEAR, GUN_LADDER, NADES, NADE_MAX, NADE_TOTAL, WEAPONS, noNades, gearPrice, sells, type NadeId, type WeaponDef } from './weapons.ts';
 import { armorSplit, bulletDamage, traceBullet, joints, type Part, type Pose } from './combat.ts';
 import { World } from './world.ts';
 import { newMove } from './move.ts';
@@ -25,6 +25,19 @@ export const BOMB_TIME = 40;
 const BUY_TIME = 20;
 const SMOKE_R = 144 * U, SMOKE_TIME = 18;
 const POST_TIME = 5;
+/** Economia do competitivo do CS2. */
+export const ECO = {
+  start: 800, win: 3250, bomb: 3500,
+  /** Derrota: 1400 + 500 por degrau, até o quarto. A metade começa no primeiro, então perder o pistol paga 1900. */
+  loss: 1400, step: 500, steps: 4, first: 1,
+  /** Bomba plantada e desarmada: cada TR leva isto além da derrota. */
+  planted: 600,
+  /** Cada TR eliminado rende isto a todos os CT, ganhando ou perdendo. */
+  team: 50,
+  /** Quem planta e quem desarma. */
+  act: 300,
+} as const;
+export const lossPay = (n: number): number => ECO.loss + ECO.step * Math.min(ECO.steps, n);
 
 /** Há fumaça grossa entre dois pontos? */
 export function smoked(zones: ZoneInfo[], time: number, a: Vec3, b: Vec3): boolean {
@@ -40,6 +53,7 @@ export function smoked(zones: ZoneInfo[], time: number, a: Vec3, b: Vec3): boole
 interface Hist extends Pose { tick: number }
 export interface Noise { pos: Vec3; r: number; pid: number; kind: 'step' | 'shot' | 'other' }
 
+export interface Loadout { guns: [string | null, string]; nades: NadeId[]; zeus: boolean }
 export interface Brain { think(m: Match, c: Client): Cmd; onRound?(m: Match, c: Client): void; onHurt?(from: Vec3): void }
 
 export interface Client {
@@ -48,13 +62,13 @@ export interface Client {
   last: Cmd;
   credit: number;
   hist: Hist[];
-  /** Itens comprados nesta rodada (podem ser devolvidos). */
-  bought: string[];
+  /** Itens comprados nesta rodada (podem ser devolvidos), com o que custaram e o colete de antes. */
+  bought: { id: string; cost: number; armor: number; helmet: boolean }[];
   respawnAt: number;
   protUntil: number;
   blindUntil: number;
-  /** Kit escolhido quando a compra é grátis: volta sozinho em toda rodada. */
-  pref: { guns: [string | null, string]; nades: NadeId[]; zeus: boolean };
+  /** Kit escolhido quando a compra é grátis: volta sozinho em toda rodada. Um por lado, quando cada lado tem as suas armas. */
+  pref: [Loadout, Loadout];
   ping: number;
   stride: number;
   brain?: Brain;
@@ -139,6 +153,10 @@ export class Match {
   }
 
   get time(): number { return this.tickN * DT; }
+  /** Cada lado só compra as próprias armas; no grátis fora da bomba, vale tudo. */
+  get split(): boolean { return this.mode.bomb || (this.mode.rounds && !this.free); }
+  /** Kit grátis em uso por este jogador. */
+  kit(c: Client): Loadout { return c.pref[this.split ? this.side(c.p.team) : 0]; }
 
   // ---------------------------------------------------------------- jogadores
 
@@ -147,7 +165,7 @@ export class Match {
     const p = newPlayer(id, brain && this.mode.bomb ? this.teammate(team) : name, team, !!brain); if (brain) p.knife = KNIFE_IDS[Math.floor(this.rand() * KNIFE_IDS.length)];
     const c: Client = {
       p, queue: [], last: { seq: 0, b: 0, yaw: 0, pitch: 0, sel: '', rt: 0 }, credit: 0, hist: [], bought: [], respawnAt: 0, protUntil: 0, blindUntil: 0,
-      pref: { guns: ['ak47', 'deagle'], nades: [], zeus: false }, ping: 0, stride: 0, brain, outbox: [],
+      pref: [{ guns: ['ak47', 'deagle'], nades: [], zeus: false }, { guns: ['m4a1s', 'deagle'], nades: [], zeus: false }], ping: 0, stride: 0, brain, outbox: [],
     };
     this.clients.set(id, c);
     if (this.phase === 'wait') { if (this.mode.size === 1 || new Set([...this.clients.values()].map((o) => o.p.team)).size > 1) this.begin(); }
@@ -164,6 +182,7 @@ export class Match {
     this.clients.delete(id); this.bombFor();
     if (!c.brain) this.emit({ k: 'left', name: c.p.name });
     const left = [...this.clients.values()].filter((o) => o.p.team === c.p.team).length;
+    if (this.mode.practice) return;
     if (!left && this.phase !== 'over' && this.phase !== 'wait') { if (this.hold) { this.clearEnts(); this.bomb.state = 'none'; this.setPhase('wait', 0); } else this.finish(1 - c.p.team, 'left'); } else if (this.mode.rounds && this.phase === 'live') this.checkElim();
   }
 
@@ -171,7 +190,7 @@ export class Match {
   switchTeam(id: number): boolean {
     const c = this.clients.get(id); if (!c || this.mode.train || this.phase === 'over') return false;
     const to = 1 - c.p.team, there = [...this.clients.values()].filter((o) => o.p.team === to), bot = there.length >= this.slots[to] ? there.find((o) => o.brain) : undefined;
-    if (!bot && there.length >= MAX_TEAM || !bot && ![...this.clients.values()].some((o) => o !== c && o.p.team === c.p.team)) return false;
+    if (!bot && there.length >= MAX_TEAM || !bot && !this.mode.practice && ![...this.clients.values()].some((o) => o !== c && o.p.team === c.p.team)) return false;
     if (!bot) { this.slots[to] = Math.max(this.slots[to], there.length + 1); }
     for (const o of bot ? [c, bot] : [c]) {
       const p = o.p; if (p.bomb) { p.bomb = false; if (this.phase === 'live') this.addDrop(null, v3(p.pos.x, p.pos.y + 0.5, p.pos.z)); }
@@ -189,10 +208,10 @@ export class Match {
 
   begin(): void {
     this.reply=null; this.chatAt.clear();
-    this.score = [0, 0]; this.round = 0; this.sides = [0, 1]; this.lossStreak = [0, 0]; this.winner = -1;
+    this.score = [0, 0]; this.round = 0; this.sides = [0, 1]; this.lossStreak = [ECO.first, ECO.first]; this.winner = -1;
     this.ready.clear(); this.rematch.clear(); this.reports = [];
     for (const { p } of this.clients.values()) {
-      p.money = 800; p.kills = p.deaths = p.damage = p.hsKills = p.level = 0; p.guns = [null, null]; p.alive = false;
+      p.money = ECO.start; p.kills = p.deaths = p.damage = p.hsKills = p.level = 0; p.guns = [null, null]; p.alive = false;
       p.armor = 0; p.helmet = p.kit = p.zeus = false; p.nades = noNades();
     }
     if (this.mode.rounds) this.startRound();
@@ -236,8 +255,8 @@ export class Match {
     this.round++;
     // troca de lado na metade: placar e equipe ficam, dinheiro e armas zeram
     if (this.round === this.target) {
-      this.sides = [this.sides[1], this.sides[0]]; this.lossStreak = [0, 0];
-      for (const { p } of this.clients.values()) { p.money = 800; p.alive = false; p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = false; }
+      this.sides = [this.sides[1], this.sides[0]]; this.lossStreak = [ECO.first, ECO.first];
+      for (const { p } of this.clients.values()) { p.money = ECO.start; p.alive = false; p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = false; }
       this.emit({ k: 'half' });
     }
     this.clearEnts();
@@ -258,7 +277,7 @@ export class Match {
     const p = c.p, sd = this.side(p.team);
     if (!p.alive) { p.guns = [null, null]; p.armor = 0; p.helmet = p.kit = p.zeus = false; p.nades = noNades(); }
     if (this.free) this.outfit(c);
-    if (!p.guns[1]) p.guns[1] = makeGun(this.mode.bomb && sd === 0 ? 'glock' : 'usp');
+    if (!p.guns[1]) p.guns[1] = makeGun(this.split && sd === 0 ? 'glock' : 'usp');
     this.refill(p); this.place(c, this.seat(sd, c));
     p.slot = bestSlot(p); p.nade = ''; equip(p); p.bomb = false; c.bought = [];
     c.brain?.onRound?.(this, c);
@@ -266,7 +285,7 @@ export class Match {
   }
   /** Primeiro nascimento vago; com mais gente que lugares marcados, abre espaço ao lado deles. */
   private seat(sd: number, c: Client): Spawn {
-    const list = (this.mode.bomb ? this.map.bombSpawns : this.map.spawns)[sd], busy = [...this.clients.values()].filter((o) => o !== c && o.p.alive).map((o) => o.p.pos), open = (x: number, z: number) => busy.every((q) => Math.hypot(q.x - x, q.z - z) > 0.95);
+    const list = (this.mode.bomb || this.mode.practice ? this.map.bombSpawns : this.map.spawns)[sd], busy = [...this.clients.values()].filter((o) => o !== c && o.p.alive).map((o) => o.p.pos), open = (x: number, z: number) => busy.every((q) => Math.hypot(q.x - x, q.z - z) > 0.95);
     const k = list.find((s) => open(s.x, s.z)); if (k) return k;
     for (let r = 1; r < 8; r++) for (let i = 0; i < 16; i++) {
       const s = list[0], a = (i / 16) * Math.PI * 2, x = s.x + Math.cos(a) * r * 1.1, z = s.z + Math.sin(a) * r * 1.1, h = v3(x, s.y + 0.05 + STAND_H / 2, z); if (!open(x, z) || this.world.sweep(h, h, HULL * 1.1, STAND_H / 2, HULL * 1.1).startSolid || !this.world.clear(v3(s.x, s.y + 0.6, s.z), v3(x, s.y + 0.6, z)) || this.world.ground(v3(x, s.y + 0.3, z), 1).fraction === 1) continue;
@@ -277,15 +296,16 @@ export class Match {
 
   /** Kit completo de graça: armas escolhidas, colete, capacete e, na defesa, o kit de desarme. */
   private outfit(c: Client): void {
-    const p = c.p;
-    p.guns = [c.pref.guns[0] ? makeGun(c.pref.guns[0]) : null, makeGun(c.pref.guns[1])];
-    p.nades = noNades(); for (const n of c.pref.nades) p.nades[n]++;
-    p.zeus = c.pref.zeus; p.armor = 100; p.helmet = true; p.kit = this.mode.bomb && this.side(p.team) === 1;
+    const p = c.p, k = this.kit(c);
+    p.guns = [k.guns[0] ? makeGun(k.guns[0]) : null, makeGun(k.guns[1])];
+    p.nades = noNades(); for (const n of k.nades) p.nades[n]++;
+    p.zeus = k.zeus; p.armor = 100; p.helmet = true; p.kit = this.mode.bomb && this.side(p.team) === 1;
   }
 
   private spawnDm(c: Client): void {
     const p = c.p;
     if (this.mode.train && c.brain) { this.spawnTarget(c); return; }
+    if (this.mode.practice && !c.brain) { this.outfit(c); p.noclip = false; this.place(c, this.seat(this.side(p.team), c)); p.slot = bestSlot(p); p.nade = ''; equip(p); return; }
     const near = [...this.clients.values()].filter((o) => o !== c && o.p.alive), foes = near.filter((o) => o.p.team !== p.team);
     let best = this.map.dmSpawns[0], bs = -Infinity;
     for (const s of this.map.dmSpawns) {
@@ -333,30 +353,29 @@ export class Match {
   }
 
   buy(c: Client, item: string): boolean {
-    const p = c.p, free = this.free;
-    if (!this.canBuy(c)) return false;
+    const p = c.p, free = this.free, pref = this.kit(c), paid = (id: string, cost: number) => { p.money -= cost; c.bought.push({ id, cost, armor: p.armor, helmet: p.helmet }); };
+    if (!this.canBuy(c) || (this.split && !sells(this.side(p.team), item))) return false;
     const w = WEAPONS[item], g = GEAR.find((x) => x.id === item);
     if (item === 'zeus') {
       if (p.zeus && p.alive) return false;
-      if (free) { c.pref.zeus = true; if (p.alive) p.zeus = true; return true; }
+      if (free) { pref.zeus = true; if (p.alive) p.zeus = true; return true; }
       if (p.money < w.price) return false;
-      p.money -= w.price; p.zeus = true; c.bought.push(item);
+      paid(item, w.price); p.zeus = true;
       return true;
     }
     if (w && w.cls !== 'knife' && w.cls !== 'nade') {
       const i = w.slot - 1;
       if (free) {
-        if (w.slot === 1) c.pref.guns[0] = item; else c.pref.guns[1] = item;
+        if (w.slot === 1) pref.guns[0] = item; else pref.guns[1] = item;
         if (p.alive && (p.guns[i]?.id !== item || this.mode.dm)) { p.guns[i] = makeGun(item); p.slot = w.slot; p.nade = ''; equip(p); }
         return true;
       }
       if (p.guns[i]?.id === item) return false;
-      const old = p.guns[i], refund = old && c.bought.includes(old.id) ? WEAPONS[old.id].price : 0;
+      const old = p.guns[i], had = old && this.unused(old) ? c.bought.findIndex((x) => x.id === old.id) : -1, refund = had < 0 ? 0 : c.bought[had].cost;
       if (p.money + refund < w.price) return false;
-      if (old && refund) c.bought.splice(c.bought.indexOf(old.id), 1);
+      if (refund) c.bought.splice(had, 1);
       else if (old && w.slot === 1) this.dropGun(p, old);
-      p.money += refund - w.price;
-      p.guns[i] = makeGun(item); c.bought.push(item);
+      p.money += refund; paid(item, w.price); p.guns[i] = makeGun(item);
       p.slot = w.slot; equip(p);
       return true;
     }
@@ -364,40 +383,48 @@ export class Match {
       const k = item as NadeId, full = (have: (n: NadeId) => number) =>
         have(k) >= NADE_MAX[k] || NADES.reduce((s, n) => s + have(n), 0) >= NADE_TOTAL || ((k === 'molotov' || k === 'inc') && have('molotov') + have('inc') > 0);
       if (free) {
-        if (full((n) => c.pref.nades.filter((x) => x === n).length)) return false;
-        c.pref.nades.push(k); if (p.alive && !full((n) => p.nades[n])) p.nades[k]++;
+        if (full((n) => pref.nades.filter((x) => x === n).length)) return false;
+        pref.nades.push(k); if (p.alive && !full((n) => p.nades[n])) p.nades[k]++;
         return true;
       }
       if (full((n) => p.nades[n])) return false;
       if (p.money < w.price) return false;
-      p.money -= w.price; p.nades[k]++; c.bought.push(item);
+      paid(item, w.price); p.nades[k]++;
       return true;
     }
     if (g && !free) {
-      if (g.id === 'kit') { if (p.kit || !this.mode.bomb || this.side(p.team) !== 1) return false; }
-      let price = g.price;
-      if (g.id === 'vest' && p.armor >= 100) return false;
-      if (g.id === 'helmet') { if (p.armor >= 100 && p.helmet) return false; if (p.armor >= 100) price = 350; }
-      if (p.money < price) return false;
-      p.money -= price;
+      const price = gearPrice(p, g.id); if (!price || p.money < price || (g.id === 'kit' && !this.mode.bomb)) return false;
+      paid(item, price);
       if (g.id === 'kit') p.kit = true; else { p.armor = 100; if (g.id === 'helmet') p.helmet = true; }
       return true;
     }
     return false;
   }
 
+  private unused(g: Gun): boolean { const w = WEAPONS[g.id]; return g.mag === w.mag && g.res === w.reserve; }
+  /** Ainda dá para devolver? Só o que foi comprado nesta rodada e não foi usado. */
+  private refundable(c: Client, id: string): boolean {
+    const p = c.p, w = WEAPONS[id]; if (!w) return id === 'kit' ? p.kit : p.armor >= 100;
+    if (w.cls === 'nade') return p.nades[id as NadeId] > 0; if (id === 'zeus') return p.zeus; const g = p.guns[w.slot - 1]; return g?.id === id && this.unused(g);
+  }
+
   sell(c: Client, item: string): boolean {
-    const p = c.p, w = WEAPONS[item], i = c.bought.indexOf(item);
+    const p = c.p, w = WEAPONS[item], i = c.bought.findIndex((x) => x.id === item), pref = this.kit(c);
     if (this.free && this.canBuy(c)) {
-      const k = c.pref.nades.indexOf(item as NadeId);
-      if (k >= 0) { c.pref.nades.splice(k, 1); if (p.nades[item as NadeId] > 0) p.nades[item as NadeId]--; } else if (item === 'zeus' && c.pref.zeus) c.pref.zeus = p.zeus = false; else return false;
+      const k = pref.nades.indexOf(item as NadeId);
+      if (k >= 0) { pref.nades.splice(k, 1); if (p.nades[item as NadeId] > 0) p.nades[item as NadeId]--; } else if (item === 'zeus' && pref.zeus) pref.zeus = p.zeus = false; else return false;
       if (p.alive && ((p.slot === 4 && !p.nades[p.nade as NadeId]) || (p.slot === 5 && !p.zeus))) { p.slot = bestSlot(p); p.nade = ''; equip(p); }
       return true;
     }
-    if (!w || i < 0 || !this.canBuy(c)) return false;
-    c.bought.splice(i, 1); p.money += w.price;
+    if (i < 0 || !this.canBuy(c) || !this.refundable(c, item)) return false;
+    if (!w && item !== 'kit') {
+      // colete e depois capacete: devolver o colete leva os dois
+      const was = c.bought[i], gone = c.bought.filter((x, j) => j >= i && (x.id === 'vest' || x.id === 'helmet')); c.bought = c.bought.filter((x) => !gone.includes(x));
+      p.money += gone.reduce((s, x) => s + x.cost, 0); p.armor = was.armor; p.helmet = was.helmet; return true;
+    }
+    p.money += c.bought.splice(i, 1)[0].cost; if (!w) { p.kit = false; return true; }
     if (w.cls === 'nade') p.nades[item as NadeId]--; else if (item === 'zeus') p.zeus = false;
-    else p.guns[w.slot - 1] = w.slot === 2 ? makeGun(this.mode.bomb && this.side(p.team) === 0 ? 'glock' : 'usp') : null;
+    else p.guns[w.slot - 1] = w.slot === 2 ? makeGun(this.split && this.side(p.team) === 0 ? 'glock' : 'usp') : null;
     p.slot = bestSlot(p); p.nade = ''; equip(p);
     return true;
   }
@@ -539,7 +566,8 @@ export class Match {
     if (p.bomb) { p.bomb = false; this.addDrop(null, v3(p.pos.x, p.pos.y + 0.5, p.pos.z)); }
     if (a && a !== v) {
       a.p.kills++; if (o.hs) a.p.hsKills++;
-      if (this.mode.rounds) this.pay(a.p, wp?.reward ?? 300);
+      if (this.mode.rounds && a.p.team !== p.team) this.pay(a.p, wp?.reward ?? 300);
+      if (this.mode.bomb && this.phase === 'live' && this.side(p.team) === 0) for (const c of this.clients.values()) if (c.p.team !== p.team) this.pay(c.p, ECO.team);
       if (this.mode.dm) {
         if (this.phase === 'live') this.score[a.p.team]++;
         a.p.hp = Math.min(100, a.p.hp + 50); a.p.armor = 100; a.p.helmet = true;
@@ -579,17 +607,18 @@ export class Match {
     if (winner >= 0) {
       this.score[winner]++;
       const loser = 1 - winner;
-      const lossPay = 1400 + 500 * Math.min(4, this.lossStreak[loser]);
-      this.lossStreak[loser]++; this.lossStreak[winner] = Math.max(0, this.lossStreak[winner] - 1);
+      const lost = lossPay(this.lossStreak[loser]);
+      this.lossStreak[loser] = Math.min(ECO.steps, this.lossStreak[loser] + 1); this.lossStreak[winner] = Math.max(0, this.lossStreak[winner] - 1);
       for (const c of this.clients.values()) {
         const won = c.p.team === winner;
-        const gain = won ? (reason === 'boom' || reason === 'defuse' ? 3500 : 3250)
-          : lossPay + (this.bomb.state === 'defused' && this.side(c.p.team) === 0 ? 800 : 0);
+        const gain = won ? (reason === 'boom' || reason === 'defuse' ? ECO.bomb : ECO.win)
+          // TR vivo quando o tempo acaba sem plantar não recebe nada
+          : this.mode.bomb && reason === 'time' && c.p.alive ? 0 : lost + (this.bomb.state === 'defused' && this.side(c.p.team) === 0 ? ECO.planted : 0);
         this.pay(c.p, gain);
         this.emit({ k: 'round', winner, reason, report: this.reports, money: gain }, c.p.id);
       }
     } else {
-      for (const c of this.clients.values()) { this.pay(c.p, 1900); this.emit({ k: 'round', winner, reason, report: this.reports, money: 1900 }, c.p.id); }
+      for (const c of this.clients.values()) { this.pay(c.p, lossPay(1)); this.emit({ k: 'round', winner, reason, report: this.reports, money: lossPay(1) }, c.p.id); }
     }
     this.setPhase('post', POST_TIME);
   }
@@ -677,17 +706,16 @@ export class Match {
     this.noise(n.pos, 45, n.owner, 'other');
   }
 
-  /** RadiusFlash do CS: tempo cheio de frente, um quarto de costas, caindo até 3000 unidades. */
+  /** Tempos do CS:GO por ângulo até a luz, em segundos: [branco total, até limpar, força]. Perto; caem com a distância até 3000 unidades. */
   private flash(pos: Vec3): void {
     for (const c of this.clients.values()) {
       if (!c.p.alive) continue;
       const e = eyePos(c.p);
       if (!this.world.clear(pos, e)) continue;
-      const k = Math.max(0, 4 * (1 - dist(pos, e) / (3000 * U))), f = dot(dirFrom(c.p.yaw, c.p.pitch), normalize(sub(pos, e)));
-      const [fade, hold] = f >= 0.6 ? [k * 2.5, k * 1.25] : f >= 0.3 ? [k * 1.75, k * 0.8] : f >= -0.2 ? [k, k * 0.5] : [k * 0.5, k * 0.25];
-      // o jogo mostra o branco total em hold e o resto some até fade
-      c.blindUntil = Math.max(c.blindUntil, this.time + hold * 0.6 + fade * 0.25);
-      this.emit({ k: 'flash', hold: hold * 0.6, fade: Math.max(0.2, fade * 0.55), pos: clone(pos) }, c.p.id);
+      const k = Math.max(0, 1 - dist(pos, e) / (3000 * U)), f = dot(dirFrom(c.p.yaw, c.p.pitch), normalize(sub(pos, e)));
+      const [hold, all, power] = f >= 0.6 ? [1.88, 4.87, 1] : f >= 0.3 ? [0.45, 3.4, 1] : f >= -0.2 ? [0.08, 1.95, 0.8] : [0, 0.95, 0.4];
+      if (power === 1) c.blindUntil = Math.max(c.blindUntil, this.time + (hold + (all - hold) * 0.4) * k);
+      this.emit({ k: 'flash', hold: hold * k, fade: Math.max(0.2, (all - hold) * k), power: power * Math.min(1, 0.35 + k), pos: clone(pos) }, c.p.id);
     }
   }
 
@@ -730,11 +758,11 @@ export class Match {
           const g = this.world.ground(at, 3);
           c!.p.bomb = false;
           if (c!.p.slot === C4_SLOT) { c!.p.slot=bestSlot(c!.p); equip(c!.p); }
-          this.pay(c!.p, 300);
+          this.pay(c!.p, ECO.act);
           this.bomb = { state: 'planted', pos: v3(g.pos.x, g.pos.y - 0.05, g.pos.z), site: this.siteAt(c!.p.pos), at: this.time, end: this.time + BOMB_TIME };
           this.emit({ k: 'planted', site: this.bomb.site, pos: this.bomb.pos });
         } else {
-          this.bomb.state = 'defused'; this.pay(c!.p, 300);
+          this.bomb.state = 'defused'; this.pay(c!.p, ECO.act);
           this.emit({ k: 'defused' });
           this.endRound(c!.p.team, 'defuse');
           return;
@@ -767,7 +795,7 @@ export class Match {
     const ctx: StepCtx = {
       frozen: this.phase === 'freeze' || this.phase === 'wait' || this.phase === 'over',
       locked: this.act?.pid === p.id,
-      infiniteReserve: !this.mode.rounds,
+      infiniteReserve: !this.mode.rounds, endless: this.mode.practice, noclip: this.mode.practice,
       others: [...this.clients.values()].filter((o) => o !== c && o.p.alive && (!this.mode.dm || o.p.team !== p.team)).map((o) => o.p),
       onShot: (_, s) => this.fire(c, s, cmd.rt),
       onKnife: (_, heavy, fresh) => this.knife(c, heavy, fresh, cmd.rt),
@@ -818,7 +846,7 @@ export class Match {
 
   private pickup(c: Client, use: boolean): void {
     const p = c.p;
-    if (this.mode.dm || this.mode.ladder) return;
+    if ((this.mode.dm && !this.mode.practice) || this.mode.ladder) return;
     let best: DropInfo | null = null, bd = 1.6;
     for (const d of this.drops) {
       const k = dist(p.pos, d.pos);
@@ -861,6 +889,7 @@ export class Match {
     for (const c of this.clients.values()) {
       c.hist.push({ tick: this.tickN, pos: clone(c.p.pos), yaw: c.p.yaw, crouch: c.p.crouch });
       if (c.hist.length > TICK_RATE / 2) c.hist.shift();
+      if (this.mode.practice && c.p.alive && !c.p.noclip && c.p.pos.y < -12) this.spawnDm(c); // desligou o voo embaixo do mapa
       if (!this.mode.rounds && !c.p.alive && this.phase === 'live' && this.time >= c.respawnAt) this.spawnDm(c);
     }
 
@@ -921,7 +950,7 @@ export class Match {
       nades: this.nades.map(({ id: i, kind, pos, vel }) => ({ id: i, kind, pos, vel })),
       decoys: this.decoys.map((d) => d.pos),
       zones: [...this.smokes, ...this.fires.map(({ id: i, kind, pos, r, start, end }) => ({ id: i, kind, pos, r, start, end }))],
-      drops: this.drops, ev, shop: { open: !!me && this.canBuy(me), sell: !me ? [] : this.free ? [...me.pref.nades, ...(me.pref.zeus ? ['zeus'] : [])] : me.bought },
+      drops: this.drops, ev, shop: { open: !!me && this.canBuy(me), side: me && this.split ? this.side(me.p.team) : -1, sell: !me ? [] : this.free ? [...this.kit(me).nades, ...(this.kit(me).zeus ? ['zeus'] : [])] : me.bought.filter((x) => this.refundable(me, x.id)).map((x) => x.id) },
     };
   }
 }

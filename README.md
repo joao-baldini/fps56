@@ -5,18 +5,20 @@ FPS tático de navegador, no espírito do CS:GO.
 **Jogar:** https://joao-baldini.github.io/fps56/
 
 - **Duelo do 1v1 ao 8v8:** escolha quantos jogam em cada equipe e quantas rodadas vencem. Dá para jogar 2 amigos contra 5 bots.
-- **Bomba 5v5:** plantar e desarmar em dois pontos, com economia, troca de lado e bots que jogam em equipe.
+- **Bomba 5v5:** plantar e desarmar em dois pontos, com a economia do CS2, troca de lado e bots que jogam em equipe.
 - **Online:** um jogador cria a sala, os outros digitam o código em "Entrar em uma sala".
 - **Placar (Tab):** o botão direito solta o cursor para adicionar ou remover bots, trocar de equipe e reiniciar a partida.
 - **Mata-mata para 12:** 6 contra 6. Crie a sala e passe o código; quem entra ocupa o lugar de um bot, mesmo com a partida andando.
 - **Bots:** quatro dificuldades. Andam por malha de navegação, dividem posições, usam granadas, avisam pelo rádio, retomam o ponto e economizam.
 - **Treino:** alvos parados ou em movimento e painéis na parede para ajustar mira, arma na tela e regras. Tem desafio de 60 segundos.
-- **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
-- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. Cais e Ladeira são exclusivos do modo Bomba. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
+- **Practice:** qualquer mapa só para você, com noclip (N), dinheiro, munição e granadas infinitos. Bots entram pelo Tab.
+- **Loja por lado:** TR e CT compram armas diferentes, como no CS. Fora da Bomba, com tudo grátis, dá para escolher dos dois lados.
+- **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada, Practice e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba:** Cais e Ladeira. **Mapas grandes**, de Bomba e Mata-mata: Medina, Usina e Orla.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.
-- **Leve:** armas, mapas, texturas e sons são gerados por código; o único arquivo de modelos é o das facas, com 0,6 MB.
+- **Leve:** mapas, texturas, sons e quase todas as armas são gerados por código. AK-47, M4A4, M4A1-S e facas vêm em dois arquivos, com 1,4 MB no total.
 
 ## Bomba com um amigo
 
@@ -58,9 +60,11 @@ npm run dev
 | Mudar a dificuldade dos bots | `src/shared/skills.ts` |
 | Mudar o caminho dos bots | `src/shared/nav.ts` |
 | Mudar a animação de uma faca | `src/client/render/knives.ts` |
-| Mudar um modelo 3D | `src/client/render/weapons.ts` e `character.ts` |
+| Mudar um modelo 3D | `src/client/render/weapons.ts`, `armas.ts` (AK-47, M4 e M9) e `character.ts` |
+| Mudar preços e lados | `src/shared/weapons.ts` |
+| Mudar a economia | `ECO`, em `src/shared/match.ts` |
 
-`src/shared` não depende de tela nem de rede. `RECOIL_X` e `RECOIL_Y`, em `weapons.ts`, escalam o recuo de todas as armas.
+`src/shared` não depende de tela nem de rede. `RECOIL_X` e `RECOIL_Y`, em `weapons.ts`, escalam o recuo de todas as armas; `RIFLE_X` escala só o recuo lateral dos fuzis.
 
 ## Como o online funciona
 
@@ -77,6 +81,10 @@ Cada convidado se liga direto ao navegador de quem criou a sala, por WebRTC. O a
 - Movimento: [8liam/cs-movement](https://github.com/8liam/cs-movement), Apache-2.0, em `src/shared/cs-movement`.
 - Padrões de recuo: [RoyZ-iwnl/spray.training](https://github.com/RoyZ-iwnl/spray.training), MIT, em `src/shared/spray`.
 - Facas: [Low Poly Knife Collection](https://sketchfab.com/3d-models/low-poly-knife-collection-000c0c7c9ee740a28469e3c393ae133d), de [BUttERflY_Bee](https://sketchfab.com/BUttERflY_Bee), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: peças separadas, escala e texturas reduzidas. A faca padrão e as animações são do projeto.
+- AK-47: [AK47 Low Poly](https://sketchfab.com/3d-models/ak47-low-poly-6494d175cdce4eb28d14ffe904cb2a5f), de [pachu11](https://sketchfab.com/pachu11), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: mais fina, cores e sombras próprias.
+- M4A1-S: [Colt M4A1 (Low-Poly)](https://sketchfab.com/3d-models/colt-m4a1-low-poly-82302ecfa6c148329ffe1f488ae23f1f), de [GoldbergR](https://sketchfab.com/GoldbergR), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: sem as argolas da bandoleira, cano mais curto, silenciador do projeto, cores próprias e versão leve para longe.
+- M4A4: [M4A4 Low Poly](https://sketchfab.com/3d-models/m4a4-low-poly-f24361f036ca4bfa99f66b3016f8187f), de [Ivan Goryachev](https://sketchfab.com/mentalghost), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: mais fina, cores próprias e detalhes acrescentados.
+- M9 baioneta: [M9 Bayonet (Low-Poly)](https://sketchfab.com/3d-models/m9-bayonet-low-poly-1db65dbd274144ed9740b7f78d3dc8b7), de [GoldbergR](https://sketchfab.com/GoldbergR), [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Modificado: escala e cores.
 - Bots: [mistreevous](https://github.com/nikkorn/mistreevous), árvore de comportamento, MIT, e [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js), malha de navegação, MIT.
 - Conexão: [PeerJS](https://github.com/peers/peerjs), MIT. Desenho: [three.js](https://threejs.org), MIT.
 

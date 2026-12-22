@@ -4,7 +4,7 @@ import { WEAPONS, GEAR } from './weapons.ts';
 import { knifeId } from './knives.ts';
 
 /** Muda quando a simulação ou o formato das mensagens mudam: versões diferentes não jogam juntas. */
-export const NET_VERSION = 7;
+export const NET_VERSION = 8;
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LEN = 5;
 

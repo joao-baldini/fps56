@@ -8,7 +8,7 @@ import { makeGun, newPlayer, stepPlayer, type Cmd, type PlayerState, type StepCt
 import { Btn, DT, HULL, STAND_H, U } from '../src/shared/constants.ts';
 import { len2d, v3 } from '../src/shared/math.ts';
 import { armorSplit, traceBullet, bulletDamage, joints } from '../src/shared/combat.ts';
-import { RECOIL_X, RECOIL_Y, WEAPONS, WEAPON_LIST } from '../src/shared/weapons.ts';
+import { RECOIL_X, RECOIL_Y, RIFLE_X, WEAPONS, WEAPON_LIST } from '../src/shared/weapons.ts';
 import { SPRAY, SPRAY_DEG } from '../src/shared/spray/data.ts';
 import { stepNade, throwNade } from '../src/shared/nades.ts';
 import { Dummy } from '../src/shared/train.ts';
@@ -97,10 +97,10 @@ test('granadas: força do arremesso, impulso da corrida e quique', () => {
   assert.ok(n.rest && n.pos.y < 0.1, `não parou em ${t} ticks`);
 });
 
-test('recuo: a M4A1-S segue a tabela do spray.training com o ajuste de 80% / 85%', () => {
+test('recuo: a M4A1-S segue a tabela do spray.training com o ajuste geral e 15% a menos para os lados', () => {
   const w = arena(), p = dude('m4a1s'), t = SPRAY.m4a1s!.spray; run(p, w, 70, 0);
   let n = 0, up = 0, side = 0; run(p, w, 200, Btn.FIRE, () => 0, { onShot: () => { n++; if (n === 19) { up = p.py; side = p.px; } } });
-  assert.equal(n, 20); assert.ok(Math.abs(up - t[19][1] * SPRAY_DEG * RECOIL_Y) < 0.05, `subiu ${up}`); assert.ok(Math.abs(side - t[19][0] * SPRAY_DEG * RECOIL_X) < 0.05, `foi ${side} para o lado`);
+  assert.equal(n, 20); assert.ok(Math.abs(up - t[19][1] * SPRAY_DEG * RECOIL_Y) < 0.05, `subiu ${up}`); assert.ok(Math.abs(side - t[19][0] * SPRAY_DEG * RECOIL_X * RIFLE_X) < 0.05, `foi ${side} para o lado`);
 });
 
 test('recuo dos fuzis: a M4A1-S é a mais leve e os outros ficam até 35% acima, em ordem', () => {

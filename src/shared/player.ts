@@ -73,6 +73,8 @@ export interface PlayerState {
   nadeStr: number;
   throwAt: number;
   using: boolean;
+  /** Voando no practice. */
+  noclip: boolean;
 }
 
 export interface Cmd {
@@ -103,6 +105,10 @@ export interface StepCtx {
   onLand?: (p: PlayerState, speed: number) => void;
   onJump?: (p: PlayerState) => void;
   onDry?: (p: PlayerState) => void;
+  /** Pente e granadas não acabam. */
+  endless?: boolean;
+  /** Pode ligar o voo com sel = 'noclip'. */
+  noclip?: boolean;
 }
 
 export function newPlayer(id: number, name: string, team: number, bot = false): PlayerState {
@@ -111,7 +117,7 @@ export function newPlayer(id: number, name: string, team: number, bot = false): 
     kills: 0, deaths: 0, damage: 0, hsKills: 0, level: 0, t: 1, pos: v3(), vel: v3(), yaw: 0, pitch: 0, crouch: 0, onGround: true,
     mv: newMove(), prevB: 0, slow: 0, walking: false, zeus: false, guns: [null, null], nades: noNades(), slot: 3, lastSlot: 2, nade: '',
     drawEnd: 0, nextFire: 0, reloadEnd: 0, zoom: 0, zoomT: 0, rezoom: 0, recoil: 0, lastShot: 0, fireInac: 0, px: 0, py: 0, shots: 0,
-    knife: 'padrao', burst: 0, burstAt: 0, cock: 0, pin: 0, nadeStr: 1, throwAt: 0, using: false,
+    knife: 'padrao', burst: 0, burstAt: 0, cock: 0, pin: 0, nadeStr: 1, throwAt: 0, using: false, noclip: false,
   };
 }
 
@@ -140,7 +146,8 @@ export function selectSlot(p: PlayerState, slot: number, nade?: NadeId): boolean
   // 3 alterna entre faca e Zeus
   if (slot === 3 && p.slot === 3 && p.zeus) slot = 5; else if (slot === 5 && !p.zeus) return false;
   if (slot === 4) {
-    const k = nade ?? NADES.find((n) => p.nades[n] > 0 && n !== p.nade) ?? NADES.find((n) => p.nades[n] > 0);
+    // vindo de outra arma, volta à última escolhida; com uma granada na mão, passa à seguinte da fila
+    const l = NADES.filter((n) => p.nades[n] > 0), i = l.indexOf(p.nade as NadeId), k = nade ?? (p.slot === 4 ? l[(i + 1) % l.length] : l[Math.max(0, i)]);
     if (!k || p.nades[k] <= 0) return false;
     if (p.slot === 4 && p.nade === k) return false;
     p.nade = k;
@@ -164,7 +171,7 @@ const remap = (v: number, a: number, b: number): number => clamp((v - a) / (b - 
 /** Raio de imprecisão atual em radianos, sem o espalhamento fixo da arma (CWeaponCSBase::GetInaccuracy). */
 export function inaccuracy(p: PlayerState): number {
   const w = activeWeapon(p);
-  let v = p.onGround ? lerp(w.stand, w.crouch, p.crouch) : w.stand;
+  let v = p.onGround ? lerp(w.stand, w.crouch, p.crouch) : w.stand; if (p.noclip) return (v + p.fireInac) / 1000;
   if (w.scope === 'optic' && p.zoom > 0) v *= 0.7;
   if (activeGun(p)?.alt && w.alt === 'silencer') v *= 1.15;
   if (w.noscope) v += w.noscope * (p.zoom > 0 ? 1 - clamp((p.t - p.zoomT) / 0.12, 0, 1) : 1);
@@ -248,7 +255,9 @@ function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
     if (p.throwAt) {
       if (p.t >= p.throwAt) {
         ctx.onThrow?.(p, kind, p.nadeStr);
-        p.nades[kind]--; p.throwAt = 0; p.pin = 0;
+        p.throwAt = 0; p.pin = 0;
+        if (ctx.endless) { equip(p); return; }
+        p.nades[kind]--;
         const next = p.lastSlot >= 1 && p.lastSlot <= 3 && (p.lastSlot === 3 || p.guns[p.lastSlot - 1]) ? p.lastSlot : bestSlot(p);
         p.slot = next; p.nade = ''; equip(p);
       }
@@ -277,8 +286,10 @@ function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
   if (w.cls === 'taser') {
     if (ctx.frozen || !canAct || !(pressed & Btn.FIRE)) return;
     const shot = buildShot(p, w, (cmd.seq * 7919 + p.id * 104729) >>> 0);
-    p.shots++; p.zeus = false; p.lastShot = p.t;
+    p.shots++; p.lastShot = p.t;
     ctx.onShot?.(p, shot);
+    if (ctx.endless) { equip(p); return; }
+    p.zeus = false;
     p.slot = bestSlot(p); equip(p); p.drawEnd += 0.35; p.nextFire = p.drawEnd;
     return;
   }
@@ -327,7 +338,7 @@ function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
   }
 
   const shot = buildShot(p, w, (cmd.seq * 7919 + p.id * 104729) >>> 0);
-  gun.mag--;
+  if (!ctx.endless) gun.mag--;
   p.shots++;
   if (p.burst) {
     p.burst--; p.burstAt = Math.max(p.burstAt, p.t - dt) + (w.cls === 'pistol' ? 0.05 : 0.075);
@@ -343,13 +354,23 @@ function stepWeapon(p: PlayerState, cmd: Cmd, dt: number, ctx: StepCtx): void {
   ctx.onShot?.(p, shot);
 }
 
+/** Voo do sv_noclipspeed 5: segue a mira, atravessa tudo, Shift anda na metade da velocidade. */
+function fly(p: PlayerState, b: number, dt: number): { jumped: boolean; landed: number } {
+  const f = dirFrom(p.yaw, p.pitch), on = (k: number) => (b & k ? 1 : 0), x = on(C.Btn.RIGHT) - on(C.Btn.LEFT), z = on(C.Btn.FWD) - on(C.Btn.BACK), y = on(C.Btn.JUMP) - on(C.Btn.CROUCH);
+  const d = v3(f.x * z + Math.cos(p.yaw) * x, f.y * z + y, f.z * z - Math.sin(p.yaw) * x), l = Math.hypot(d.x, d.y, d.z), sp = l ? (C.RUN_SPEED * (b & C.Btn.WALK ? 1 : 2.4)) / l : 0, k = 1 - Math.exp(-dt * 9);
+  p.vel = v3(lerp(p.vel.x, d.x * sp, k), lerp(p.vel.y, d.y * sp, k), lerp(p.vel.z, d.z * sp, k));
+  p.pos = v3(clamp(p.pos.x + p.vel.x * dt, -90, 90), clamp(p.pos.y + p.vel.y * dt, -4, 45), clamp(p.pos.z + p.vel.z * dt, -90, 90)); p.onGround = false; p.crouch = 0;
+  return { jumped: false, landed: 0 };
+}
+
 /** Avança um jogador em um comando. Função pura sobre `p`: roda igual no anfitrião e na previsão do convidado. */
 export function stepPlayer(p: PlayerState, cmd: Cmd, world: World, dt: number, ctx: StepCtx): void {
   p.t += dt;
   p.yaw = cmd.yaw;
   p.pitch = clamp(cmd.pitch, -1.55, 1.55);
   if (!p.alive) { p.prevB = cmd.b; return; }
-  const r = stepMove(p, cmd.b, !!(ctx.frozen || ctx.locked), maxSpeed(p) * (1 - p.slow), world, dt, ctx.others ?? []);
+  if (cmd.sel === 'noclip' && ctx.noclip) { p.noclip = !p.noclip; p.mv = newMove(); if (!p.noclip) p.vel = v3(); }
+  const r = p.noclip ? fly(p, cmd.b, dt) : stepMove(p, cmd.b, !!(ctx.frozen || ctx.locked), maxSpeed(p) * (1 - p.slow), world, dt, ctx.others ?? []);
   p.slow = Math.max(0, p.slow - dt * 0.4);
   p.walking = !!(cmd.b & Btn.WALK) && p.crouch === 0;
   if (r.jumped) ctx.onJump?.(p);

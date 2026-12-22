@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Kit } from './kit.ts';
 import { weaponModel } from './weapons.ts';
+import { model } from './armas.ts';
 import { makeGlove, type Bones } from './glove.ts';
 import { clamp } from '../../shared/math.ts';
 
@@ -22,25 +23,8 @@ const HINGE: Record<string, [number, number][]> = { butterfly: [[-0.0021, -0.066
 function hinge(o: THREE.Group, [y, z]: [number, number], at: [number, number] = [0, 0]): [THREE.Group, THREE.Group] {
   const g = new THREE.Group(), i = new THREE.Group(); g.position.set(0, y - at[0], z - at[1]); i.position.set(0, -y, -z); g.add(i); o.add(g); return [g, i];
 }
-/** M9 Baioneta: lâmina escura com fio polido, serra nas costas, furo do cortador, guarda com anel e cabo estriado. Medidas em mm. */
 let m9Model: THREE.Group | null = null;
-function m9(): THREE.Group {
-  if (m9Model) return m9Model.clone();
-  const k = new Kit(0.001); k.edge = 1.5; const saw: [number, number][] = []; for (let i = 0; i < 11; i++) { const f = 164 - i * 7; saw.push([f, 13.4], [f - 1.4, 9.6], [f - 4.6, 9.6], [f - 5.4, 13.4]); }
-  const oval = (f: number, y: number, a: number, b: number): [number, number][] => Array.from({ length: 14 }, (_, i): [number, number] => [f + Math.cos((i / 14) * 6.283) * a, y + Math.sin((i / 14) * 6.283) * b]);
-  k.side([[60, 13], [84, 9], [170, 9], [174, 13], [196, 13], [222, 6.5], [240, -3.6], [231, -8.4], [216, -13], [200, -15.4], [80, -15.6], [76, -12], [60, -12]], 2.6, 0xc3c8cc, 'steel', 1.1, 0, [oval(202, 3, 7.5, 2.6)]);
-  k.side([[58, 13.6], [80, 13.6], [84, 13.6], ...saw.reverse(), [194, 13.6], [220, 6.2], [230, 0.4], [214, -4.6], [96, -5.4], [84, -12.6], [58, -12.6]], 5.2, 0x3b3f44, 'steel', 0.7, 0, [oval(202, 3, 6.5, 1.9)]);
-  k.side([[90, 6.6], [186, 6.6], [192, 4.4], [186, 1.4], [90, 1.4], [86, 4]], 5.7, 0x24272b, 'steel', 0.3);
-  k.lathe([[71, 0], [71, 4.4], [70.4, 4.6]], 0, 0x8d7b45, 'metal', 0.66, 1, 20);
-  // guarda e anel do cano
-  k.side([[56, 15], [56, -21], [57.5, -23], [60, -23], [61.5, -21], [61.5, 15]], 15, 0x26292c, 'steel', 1);
-  k.add(new THREE.TorusGeometry(10.2, 2.1, 10, 26).scale(1, 1, 1.35).rotateX(-0.22).translate(0, 24.5, -58.8), 0x26292c, 'steel');
-  // cabo: anéis fundos e plano central liso
-  const h: [number, number][] = [[56, 0], [56, 13.4]]; for (let f = 52; f > -52; f -= 9.4) { const r = 13.2 + 0.9 * Math.sin((f + 52) / 33); h.push([f, r], [f - 6.6, r], [f - 7.4, r - 1.3], [f - 8.6, r - 1.3]); } h.push([-54, 13], [-54, 0]);
-  k.lathe(h, 0, 0x2f322d, 'poly', 0.8, 1.02, 26).side([[46, 5.2], [46, -5.2], [-46, -5.2], [-46, 5.2]], 22.4, 0x292c28, 'poly', 1.2);
-  k.side([[-53, 14.4], [-53, -14.4], [-61, -14.4], [-66, -11], [-66, 11], [-62, 15.6]], 21, 0x2a2d30, 'steel', 1.6).side([[-56, 17.6], [-56, 13], [-64, 13], [-64, 16.4]], 9, 0x5b6066, 'steel', 0.8).rod([-11.6, 0, 59], [11.6, 0, 59], 3.2, 3.2, 0x6a6f75, 'steel', 12);
-  return (m9Model = k.build()).clone();
-}
+function m9(): THREE.Group { if (!m9Model) { const k = new Kit(0.01); model('combate', [k]); m9Model = k.build(); } return m9Model.clone(); }
 export function knifeModel(id: string): KnifeModel {
   const root = new THREE.Group(), [spin, body] = hinge(root, SPIN[id] ?? [0, 0]), get = (n: string) => parts.get(`${id}_${n}`)?.clone(), main = get('corpo');
   if (id === 'combate') { const k = m9(); k.position.z = 0.009; body.add(k); return { root, spin, blade: null, arm: null, ok: true }; }

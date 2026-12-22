@@ -59,7 +59,7 @@ export type GameEvent =
   | { k: 'throw'; p: number; kind: NadeId }
   | { k: 'bounce'; pos: Vec3 }
   | { k: 'boom'; kind: NadeId | 'bomb'; pos: Vec3 }
-  | { k: 'flash'; hold: number; fade: number; pos: Vec3 }
+  | { k: 'flash'; hold: number; fade: number; /** Quanto a tela clareia no pico, de 0 a 1. */ power: number; pos: Vec3 }
   | { k: 'reload'; p: number }
   | { k: 'dry'; p: number }
   | { k: 'spawn'; p: number; yaw: number }
@@ -92,8 +92,8 @@ export interface Snapshot {
   zones: ZoneInfo[];
   decoys: Vec3[];
   drops: DropInfo[];
-  /** Pode comprar agora, e o que pode devolver. */
-  shop: { open: boolean; sell: string[] };
+  /** Pode comprar agora, o que pode devolver e de que lado é a loja (0 TR, 1 CT, -1 os dois). */
+  shop: { open: boolean; sell: string[]; side: number };
   ev: GameEvent[];
 }
 

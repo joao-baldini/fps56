@@ -9,13 +9,14 @@ import { getMap, MAPS, MAP_IDS, type MapId } from '../shared/maps/index.ts';
 import { MODES, MODE_LIST, type ModeId } from '../shared/modes.ts';
 import { SKILLS, type Difficulty } from '../shared/skills.ts';
 import { World } from '../shared/world.ts';
-import { GEAR, WEAPON_LIST } from '../shared/weapons.ts';
+import { GEAR, SIDE_NAME, WEAPON_LIST, gearPrice, sells } from '../shared/weapons.ts';
 import { NET_VERSION, cleanName, pack, readCode, unpack, CODE_LEN, type ToGuest, type ToHost } from '../shared/net.ts';
 import { GuestSession, LocalSession, loadBots, type MatchSetup, type Session } from './session.ts';
-import { MAX_TEAM } from '../shared/match.ts';
+import { MAX_TEAM, lossPay } from '../shared/match.ts';
 import { joinRoom, openRoom, type NetError, type Wire } from './net.ts';
 import { drawPlan } from './ui/radar.ts';
 import { esc } from './ui/hud.ts';
+import { GEAR_ICON } from './ui/gearicons.ts';
 import { drawPreview, optionsHtml, readInput, setDemo, setPics, setTab } from './ui/options.ts';
 import { knifeIcons, makeIcons } from './render/icons.ts';
 import { knivesReady } from './render/knives.ts';
@@ -66,19 +67,19 @@ const ROUNDS = [3, 5, 7, 10, 13, 16], pre = (): 'du' | 'bo' => (settings.mode ==
 const economy = (): boolean => (settings.mode === 'bomba' ? settings.boEco : settings.economy);
 function setup(): MatchSetup { const k = pre(); return MODES[settings.mode as ModeId].custom ? { slots: [int(settings[`${k}A`], 1, MAX_TEAM), int(settings[`${k}B`], 1, MAX_TEAM)], target: int(settings[`${k}R`], 2, 30) } : {}; }
 /** Jogadores no total: com dois, a sala é um 1v1 sem bots. */
-const total = (): number => { const s = setup().slots; return s ? s[0] + s[1] : MODES[settings.mode as ModeId].size; };
+const total = (): number => { const s = setup().slots; return s ? s[0] + s[1] : MODES[settings.mode as ModeId].practice ? MAX_TEAM * 2 : MODES[settings.mode as ModeId].size; };
 let loading = false, trouble = '';
 function drawMenu(): void {
-  const on = (b: boolean) => `aria-pressed="${b}"`, mode = MODES[settings.mode as ModeId], big = total() > 2, st = setup(), vs = st.slots ? `${st.slots[0]}v${st.slots[1]}` : `para ${mode.size}`;
+  const on = (b: boolean) => `aria-pressed="${b}"`, mode = MODES[settings.mode as ModeId], big = total() > 2, st = setup(), vs = st.slots ? `${st.slots[0]}v${st.slots[1]}` : mode.practice ? '' : `para ${mode.size}`;
   const step = (k: 'A' | 'B', l: string, n: number) => `<div class="step"><span>${l}</span><button data-n="${k}-" aria-label="${l}: menos um" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-n="${k}+" aria-label="${l}: mais um" ${n >= MAX_TEAM ? 'disabled' : ''}>+</button></div>`;
   menu.innerHTML = `<header><h1>RIXA</h1><button class="ghost" data-do="settings">Ajustes</button></header>
   <section><h3>Modo</h3><div class="modes">${MODE_LIST.map((m) => `<button data-mode="${m.id}" ${on(settings.mode === m.id)}><b>${m.name}</b><span>${m.blurb}</span></button>`).join('')}</div></section>
   ${mode.train ? '' : `<section><h3>Mapa</h3><div class="maps">${MAPS[mode.maps].map((i) => `<button data-map="${i}" ${on(settings.map === i)}><img src="${thumbs[i]}" alt=""><b>${getMap(i).name}</b></button>`).join('')}</div><p class="note" style="margin-top:8px">${getMap(settings.map).place}. ${getMap(settings.map).blurb}</p></section>`}
   ${st.slots ? `<section><h3>Jogadores por equipe</h3><div class="sides">${step('A', 'Sua equipe', st.slots[0])}${step('B', 'Adversários', st.slots[1])}</div></section><section><h3>Rodadas para vencer</h3><div class="seg">${ROUNDS.map((n) => `<button data-r="${n}" ${on(st.target === n)}>${n}</button>`).join('')}</div></section>` : ''}
   ${mode.rounds ? `<section><h3>Compra</h3><div class="seg">${[['', 'Tudo grátis'], ['1', 'Com dinheiro']].map(([v, l]) => `<button data-eco="${v}" ${on(economy() === !!v)}>${l}</button>`).join('')}</div></section>` : ''}
-  ${mode.train ? '' : `<section><h3>Dificuldade dos bots</h3><div class="seg">${Object.entries(SKILLS).map(([k, s]) => `<button data-diff="${k}" ${on(settings.diff === k)}>${s.name}</button>`).join('')}</div></section>`}
-  <div class="actions"><button class="play" data-do="play" ${loading ? 'disabled' : ''}>${loading ? 'Carregando…' : mode.train ? 'Treinar' : big ? 'Jogar com bots' : 'Jogar contra o bot'}</button><div class="online">${mode.train ? '' : `<button class="ghost" data-do="host">Criar sala ${vs}</button>`}<button class="ghost" data-do="join">Entrar em uma sala</button></div></div>
-  ${trouble ? `<p class="err" role="alert">${trouble}</p>` : ''}<p class="note">Precisa de teclado e mouse. ${mode.train ? 'Os painéis de ajuste ficam na parede atrás de você.' : big ? 'Na sala, seus amigos entram quando quiserem e bots completam as vagas. Durante a partida, o placar (Tab) adiciona bots, troca de equipe e reinicia.' : 'A sala usa o modo, o mapa e a compra escolhidos acima.'}</p>`;
+  ${mode.train || mode.practice ? '' : `<section><h3>Dificuldade dos bots</h3><div class="seg">${Object.entries(SKILLS).map(([k, s]) => `<button data-diff="${k}" ${on(settings.diff === k)}>${s.name}</button>`).join('')}</div></section>`}
+  <div class="actions"><button class="play" data-do="play" ${loading ? 'disabled' : ''}>${loading ? 'Carregando…' : mode.train ? 'Treinar' : mode.practice ? 'Entrar no mapa' : big ? 'Jogar com bots' : 'Jogar contra o bot'}</button><div class="online">${mode.train ? '' : `<button class="ghost" data-do="host">Criar sala ${vs}</button>`}<button class="ghost" data-do="join">Entrar em uma sala</button></div></div>
+  ${trouble ? `<p class="err" role="alert">${trouble}</p>` : ''}<p class="note">Precisa de teclado e mouse. ${mode.train ? 'Os painéis de ajuste ficam na parede atrás de você.' : mode.practice ? 'N liga o noclip: W A S D seguem a mira, Espaço sobe, Ctrl desce e Shift vai devagar. O placar (Tab) adiciona bots.' : big ? 'Na sala, seus amigos entram quando quiserem e bots completam as vagas. Durante a partida, o placar (Tab) adiciona bots, troca de equipe e reinicia.' : 'A sala usa o modo, o mapa e a compra escolhidos acima.'}</p>`;
 }
 menu.addEventListener('click', (ev) => {
   const b = (ev.target as HTMLElement).closest('button'); if (!b) return; sound.unlock(); sound.click('ui'); const d = b.dataset;
@@ -95,7 +96,7 @@ const local = (o: { guest?: { name: string; wire: Wire }; room?: boolean } = {})
 /** Os bots vêm num pacote separado; na primeira vez ele pode ainda estar baixando. */
 async function play(): Promise<void> {
   if (loading) return; trouble = '';
-  if (!MODES[settings.mode as ModeId].train) { loading = true; drawMenu(); try { await loadBots(); await new Promise((r) => setTimeout(r, 30)); } catch { trouble = 'Não deu para baixar os bots. Verifique a internet e tente de novo.'; } loading = false; if (trouble) { drawMenu(); return; } if (game || open) { drawMenu(); return; } }
+  if (!MODES[settings.mode as ModeId].train && !MODES[settings.mode as ModeId].practice) { loading = true; drawMenu(); try { await loadBots(); await new Promise((r) => setTimeout(r, 30)); } catch { trouble = 'Não deu para baixar os bots. Verifique a internet e tente de novo.'; } loading = false; if (trouble) { drawMenu(); return; } if (game || open) { drawMenu(); return; } }
   start(local());
 }
 
@@ -154,7 +155,7 @@ async function lock(): Promise<void> {
   try { await (canvas.requestPointerLock({ unadjustedMovement: true }) as unknown as Promise<void>); } catch { try { await (canvas.requestPointerLock() as unknown as Promise<void>); } catch { if (game && !open) panel('pause'); } }
 }
 function start(s: Session): void {
-  game?.dispose(); asked = false;
+  game?.dispose(); asked = false; stall = -1;
   game = new Game(pipe, s, icons, hudEl, (e) => {
     if (e.k === 'over') setTimeout(() => { if (game?.s === s && s.snap.m.phase === 'over') { document.exitPointerLock(); panel('over'); } }, 1600);
     if (e.k === 'phase' && e.phase === 'post' && open === 'buy') close();
@@ -166,7 +167,7 @@ function start(s: Session): void {
 function quit(): void { endRoom(); game?.dispose(); game = null; clock?.terminate(); clock = null; hudEl.hidden = true; menu.hidden = false; close(); drawMenu(); if (locked()) document.exitPointerLock(); }
 function close(): void { open = ''; pinned = false; overlay.hidden = true; overlay.className = ''; overlay.innerHTML = ''; if (game) game.paused = false; }
 
-const CONTROLS = [['Mover', 'W A S D'], ['Andar sem barulho', 'Shift'], ['Agachar', 'Ctrl ou C'], ['Pular', 'Espaço'], ['Atirar', 'Botão esquerdo'], ['Luneta, rajada, silenciador', 'Botão direito'], ['Recarregar', 'R'], ['Plantar, desarmar, pegar', 'E'], ['Trocar arma', '1 a 5, Q ou roda'], ['Arremesso fraco ou médio', 'Botão direito ou os dois'], ['Loja', 'B'], ['Largar arma ou C4', 'G'], ['Equipar C4', '5'], ['Chat da partida', 'Y'], ['Olhar a arma', 'F'], ['Placar', 'Tab'], ['Granadas', '6 explosiva, 7 luz, 8 fumaça, 9 chamariz, 0 fogo']];
+const CONTROLS = [['Mover', 'W A S D'], ['Andar sem barulho', 'Shift'], ['Agachar', 'Ctrl ou C'], ['Pular', 'Espaço'], ['Atirar', 'Botão esquerdo'], ['Luneta, rajada, silenciador', 'Botão direito'], ['Recarregar', 'R'], ['Plantar, desarmar, pegar', 'E'], ['Trocar arma', '1 a 5, Q ou roda'], ['Arremesso fraco ou médio', 'Botão direito ou os dois'], ['Loja', 'B'], ['Largar arma ou C4', 'G'], ['Equipar C4', '5'], ['Chat da partida', 'Y'], ['Olhar a arma', 'F'], ['Placar', 'Tab'], ['Granadas', '4 passa por todas; 6 explosiva, 7 luz, 8 fumaça, 9 chamariz, 0 fogo'], ['Noclip (Practice)', 'N']];
 /** O placar com o mouse livre: é aí que os botões de equipe funcionam. */
 let pinned = false, boardHtml = '';
 const crowd = (g: Game): boolean => g.snap.m.slots[0] + g.snap.m.slots[1] > 2 || g.snap.players.length > 2;
@@ -174,7 +175,7 @@ function board(tools = false): string {
   const g = game!, m = g.snap.m, net = !!g.s.online, boss = g.s.online !== 'guest', teams = g.s.mode.custom || g.s.mode.dm, head = `<thead><tr><th>Jogador</th><th>Elim.</th><th>Mortes</th>${net ? '<th>Ping</th>' : ''}</tr></thead>`;
   if (g.train) { const t = g.train; return `<p>${t.kills} eliminações, ${t.heads} na cabeça. ${t.hits} acertos em ${t.shots} tiros.</p>`; }
   const row = (l: typeof g.snap.players) => l.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths).map((p) => `<tr class="${p.id === g.me.id ? 'me' : ''} ${p.alive || !g.s.mode.rounds ? '' : 'out'}"><td>${esc(p.name)}${p.bot ? ' (bot)' : ''}</td><td>${p.kills}</td><td>${p.deaths}</td>${net ? `<td>${p.bot ? '' : p.ping ? `${p.ping} ms` : 'anfitrião'}</td>` : ''}</tr>`).join('');
-  const act = (t: number, l: typeof g.snap.players) => (tools && teams && boss ? `<div class="row small"><button class="ghost" data-bot="${t}+" ${l.length >= MAX_TEAM ? 'disabled' : ''}>Adicionar bot</button><button class="ghost" data-bot="${t}-" ${l.length < 2 || !l.some((p) => p.bot) ? 'disabled' : ''}>Remover bot</button></div>` : '');
+  const act = (t: number, l: typeof g.snap.players) => (tools && teams && boss ? `<div class="row small"><button class="ghost" data-bot="${t}+" ${l.length >= MAX_TEAM ? 'disabled' : ''}>Adicionar bot</button><button class="ghost" data-bot="${t}-" ${(l.length < 2 && !g.s.mode.practice) || !l.some((p) => p.bot) ? 'disabled' : ''}>Remover bot</button></div>` : '');
   const all = tools ? `<div class="row">${teams ? '<button class="ghost" data-do="team">Trocar de equipe</button>' : ''}${boss ? '<button class="ghost" data-do="restart">Reiniciar partida</button>' : ''}</div>` : '';
   return `${room?.code && g.s.online === 'host' ? `<p>Código da sala: <b>${room.code}</b></p>` : ''}<div class="teams">${[g.me.team, 1 - g.me.team].map((t) => { const l = g.snap.players.filter((p) => p.team === t);
     const club = g.s.mode.bomb && l.length && l.every(p=>p.bot)
@@ -210,13 +211,17 @@ function panel(k: Panel, err = '', value = '', busy = false): void {
   }
 }
 const keyOf = (g: Game): string => JSON.stringify([g.me.guns.map((x) => x?.id), g.me.nades, g.me.zeus, g.me.kit, g.me.armor, g.me.helmet, g.me.money, g.snap.shop]);
+/** Lado mostrado quando a loja vende as armas dos dois. */
+let stall = -1;
 function shop(): void {
-  const g = game!, p = g.me, free = g.snap.m.free, sell = g.snap.shop.sell; shopKey = keyOf(g);
-  const own = (id: string) => p.guns.some((x) => x?.id === id) || (id in p.nades && p.nades[id as 'he'] > 0) || (free && sell.includes(id)) || (id === 'zeus' && p.zeus) || (id === 'vest' && p.armor >= 100) || (id === 'helmet' && p.helmet && p.armor >= 100) || (id === 'kit' && p.kit);
-  const item = (i: { id: string; name: string; price: number; blurb: string }) => `<button class="item ${own(i.id) ? 'own' : ''}" data-buy="${i.id}" title="${esc(i.blurb)}${sell.includes(i.id) ? ' Botão direito devolve.' : ''}" ${free || p.money >= i.price || own(i.id) ? '' : 'disabled'}>${icons[i.id] ? `<img src="${icons[i.id]}" alt="">` : ''}<span>${esc(i.name)}</span><span>${free ? '' : '$' + i.price}</span></button>`;
-  const by = (...c: string[]) => WEAPON_LIST.filter((w) => c.includes(w.cls)).map(item).join(''), old = overlay.querySelector('.panel')?.scrollTop ?? 0;
-  const gear = free ? '' : GEAR.filter((x) => x.id !== 'kit' || (g.s.mode.bomb && g.snap.m.sides[p.team] === 1)).map(item).join('');
-  overlay.innerHTML = `<div class="panel buy" role="dialog" aria-label="Loja"><div class="top"><h2>Loja</h2><span class="big" style="font-size:28px">${free ? 'Tudo grátis' : '$' + p.money}</span></div><div class="cols"><section><h3>Pistolas</h3>${by('pistol')}</section><section><h3>Pesadas</h3>${by('heavy')}</section><section><h3>SMGs</h3>${by('smg')}</section><section><h3>Rifles</h3>${by('rifle', 'sniper')}</section><section><h3>Equipamento</h3>${gear}${by('taser')}</section><section><h3>Granadas</h3>${by('nade')}</section></div><p class="note">${free ? 'Você já entra com colete e capacete. O que escolher aqui volta sozinho nas próximas rodadas. ' : ''}B fecha. Botão direito devolve.</p></div>`;
+  const g = game!, p = g.me, free = g.snap.m.free, { sell, side: only } = g.snap.shop, practice = !!g.s.mode.practice; shopKey = keyOf(g); if (stall < 0) stall = g.snap.m.sides[p.team];
+  const side = only < 0 ? stall : only;
+  const own = (id: string) => p.guns.some((x) => x?.id === id) || (id in p.nades && p.nades[id as 'he'] > 0) || (free && sell.includes(id)) || (id === 'zeus' && p.zeus);
+  const item = (i: { id: string; name: string; price: number; blurb: string }, art: string, price = i.price, has = own(i.id)) => `<button class="item ${has ? 'own' : ''}" data-buy="${i.id}" title="${esc(i.name)}. ${esc(i.blurb)}${sell.includes(i.id) ? ' Botão direito devolve.' : ''}" ${free || p.money >= price || has ? '' : 'disabled'}>${art}<span>${esc(i.name)}</span><span>${free && !practice ? '' : '$' + price}</span></button>`;
+  const by = (...c: string[]) => WEAPON_LIST.filter((w) => c.includes(w.cls) && sells(side, w.id)).map((w) => item(w, icons[w.id] ? `<img src="${icons[w.id]}" alt="">` : '')).join(''), old = overlay.querySelector('.panel')?.scrollTop ?? 0;
+  const gear = GEAR.filter((x) => x.id !== 'kit' || (g.s.mode.bomb && side === 1)).map((x) => { const c = gearPrice(p, x.id); return item(x, GEAR_ICON[x.id], c || x.price, !c); }).join('');
+  const tab = (n: number) => `<button data-stall="${n}" class="s${n}" aria-pressed="${side === n}">${SIDE_NAME[n]}</button>`;
+  overlay.innerHTML = `<div class="panel buy s${side}" role="dialog" aria-label="Loja ${SIDE_NAME[side]}"><div class="top"><h2>Loja</h2>${only < 0 ? `<div class="stall" role="group" aria-label="Lado">${tab(0)}${tab(1)}</div>` : `<div class="stall"><b class="s${side}">${SIDE_NAME[side]}</b></div>`}<span class="big">${practice ? '$ ∞' : free ? 'Tudo grátis' : '$' + p.money}</span></div><div class="cols"><section><h3>Pistolas</h3>${by('pistol')}</section><section><h3>Pesadas</h3>${by('heavy')}</section><section><h3>SMGs</h3>${by('smg')}</section><section><h3>Rifles</h3>${by('rifle', 'sniper')}</section><section class="tiles"><h3>Equipamento</h3>${gear}${by('taser')}<h3>Granadas</h3>${by('nade')}</section></div><p class="note">${practice ? 'Compre em qualquer lugar, quantas vezes quiser. ' : free ? 'Você já entra com colete e capacete. O que escolher aqui volta sozinho nas próximas rodadas. ' : `Se perder esta rodada, você recebe $${lossPay(g.snap.m.lossStreak[p.team])}. `}B fecha. Botão direito devolve.</p></div>`;
   overlay.querySelector('.panel')!.scrollTop = old;
 }
 
@@ -231,6 +236,7 @@ async function copyText(b: HTMLElement, text: string): Promise<void> { const was
 
 overlay.addEventListener('click', (ev) => {
   const b = (ev.target as HTMLElement).closest('button'); if (!b) { if (open === 'buy' && ev.target === overlay) { close(); void lock(); } return; } sound.unlock(); const d = b.dataset;
+  if (d.stall) { stall = +d.stall; shop(); $(`[data-stall="${d.stall}"]`).focus(); return; }
   if (d.buy) { game!.act({ a: 'buy', item: d.buy }); sound.click('buy'); shop(); return; }
   if (b.type === 'submit' && b.form) return; sound.click('ui');
   if (d.tab) { setTab(d.tab); panel('settings'); $(`[data-tab=${d.tab}]`).focus(); return; }

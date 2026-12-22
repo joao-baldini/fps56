@@ -114,7 +114,7 @@ export class ViewModel {
     const st = this.screw > 0 ? 1 - this.screw / dur : 0, tw = st ? hump(st, 0, 0.2, 0.82, 1) : 0;
     const draw = this.screw > 0 ? 0 : 1 - smooth(clamp(1 - (p.drawEnd - now) / Math.max(0.01, w.draw), 0, 1)), small = w.cls === 'knife' || w.cls === 'nade' || id === 'c4';
     const base: V3 = id==='c4' ? [0.04,-0.17,-0.39] : dual ? [0.0, -0.15, -0.46] : pistol ? [0.105, -0.148, -0.47] : small ? [0.13, -0.13, -0.34] : [0.105, -0.142, -0.36];
-    base[0] += S.vmX * 0.012; base[1] += (S.vmZ - 1) * 0.012; base[2] -= S.vmY * 0.014;
+    base[1] -= this.gun.low; base[0] += S.vmX * 0.012; base[1] += (S.vmZ - 1) * 0.012; base[2] -= S.vmY * 0.014;
     const rl = p.reloadEnd > 0 ? (w.shellReload ? 0.5 : clamp(1 - (p.reloadEnd - now) / w.reload, 0, 1)) : 0, tilt = rl ? smooth(clamp(Math.min(rl / 0.15, (1 - rl) / 0.15), 0, 1)) : tw * 0.8;
     const ins = hump(this.look, 0, 0.45, 2.3, 2.8) * (rl || p.zoom ? 0 : 1), turn = this.look < 3 ? hump(this.look, 0.1, 0.6, 1.15, 1.6) - hump(this.look, 1.15, 1.6, 2.2, 2.7) : 0;
     this.rig.position.set(lerp(base[0], 0, a) + (bl * 0.8 + this.shift * free) * U - ins * 0.05, lerp(base[1], -this.gun.sight - 0.001, a) + (bv * 0.1 - (run * BOB.lower) / 40) * U * free - draw * 0.2 - land * 0.022 - air + tilt * 0.022 - crouch * 0.006 * (1 - a) + ins * 0.03, lerp(base[2], -0.25, a) - bv * 0.4 * U + this.kick * 0.028 * heavy * (1 - a * 0.4));

@@ -108,7 +108,7 @@ export class Character {
 
   update(v: CharView, dt: number): void {
     const knife = v.weapon === 'knife'; if (v.weapon !== this.gunId) {
-      this.gunId = v.weapon; this.hold.clear(); this.gun = weaponModel(v.weapon); if (!knife) this.hold.add(this.gun.root); if (v.weapon === 'dualies') { const t = weaponModel(v.weapon).root; t.position.set(-0.17, 0, 0); this.hold.add(t); }
+      this.gunId = v.weapon; this.hold.clear(); this.gun = weaponModel(v.weapon, true); if (!knife) this.hold.add(this.gun.root); if (v.weapon === 'dualies') { const t = weaponModel(v.weapon, true).root; t.position.set(-0.17, 0, 0); this.hold.add(t); }
     }
     if (knife) { if (!this.kh) this.body.add((this.kh = new KnifeHands(this.skin.cloth, this.skin.strap)).root); this.kh.set(v.knife ?? 'padrao'); }
     if (this.kh) this.kh.root.visible = knife; this.p.haL.visible = this.p.haR.visible = !knife;

@@ -1,6 +1,6 @@
 import type { GameMap } from './maps/builder.ts';
 
-export type ModeId = 'duelo' | 'bomba' | 'mata' | 'corrida' | 'treino';
+export type ModeId = 'duelo' | 'bomba' | 'mata' | 'corrida' | 'practice' | 'treino';
 
 export interface ModeDef {
   id: ModeId;
@@ -8,12 +8,14 @@ export interface ModeDef {
   blurb: string;
   rules: string[];
   /** Tipo de mapa e número de jogadores; bots completam as vagas. */
-  maps: GameMap['kind'];
+  maps: GameMap['kind'] | 'todos';
   size: number;
   /** Aceita equipes de qualquer tamanho e número de rodadas. */
   custom: boolean;
   /** Alvos que não atiram, sem fim de partida. */
   train: boolean;
+  /** Sozinho em qualquer mapa: voar, comprar em todo lugar e munição sem fim. */
+  practice?: boolean;
   rounds: boolean;
   bomb: boolean;
   /** Mata-mata: renasce com o kit escolhido e troca de arma quando quiser. */
@@ -46,6 +48,11 @@ export const MODES: Record<ModeId, ModeDef> = {
     id: 'corrida', name: 'Corrida Armada', blurb: 'Cada eliminação troca sua arma. Termine com a faca.',
     rules: ['20 armas, da MP9 até a faca', 'Morrer na faca faz perder um nível', 'Sem compra e sem pausa'],
     maps: 'duelo', size: 2, custom: false, train: false, rounds: false, bomb: false, dm: false, ladder: true, target: 20, freeze: 3, roundTime: 600, respawn: 1.5,
+  },
+  practice: {
+    id: 'practice', name: 'Practice', blurb: 'Qualquer mapa só para você: noclip, dinheiro e munição infinitos.',
+    rules: ['N liga e desliga o noclip', 'B compra em qualquer lugar, das armas dos dois lados', 'Pente e granadas não acabam', 'Tab adiciona bots se quiser companhia'],
+    maps: 'todos', size: 1, custom: false, train: false, practice: true, rounds: false, bomb: false, dm: true, ladder: false, target: 1e9, freeze: 0, roundTime: 1e9, respawn: 0.8,
   },
   treino: {
     id: 'treino', name: 'Treino', blurb: 'Alvos sem parar e painéis na parede para ajustar mira e arma.',
