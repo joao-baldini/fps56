@@ -1,3 +1,4 @@
+import { mirageMesh } from './mirageMesh.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GameMap, Prop } from '../../shared/maps/builder.ts';
@@ -35,6 +36,26 @@ function ao(w: World, p: Vec3, n: Vec3): number {
 /** Uma malha por material, com oclusão gravada nos vértices: poucas chamadas de desenho por quadro. */
 export function buildWorld(map: GameMap, world: World): THREE.Group {
   const root = new THREE.Group(), bins = new Map<MatId, { p: number[]; n: number[]; u: number[]; c: number[] }>(), col = new THREE.Color();
+  if (map.id==='mirage') {
+    // Mostra a malha física enquanto chegam os detalhes ou se a conexão cair.
+    const proxy=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshLambertMaterial({color:0xe4c7a0}),map.solids.length);
+    const transform=new THREE.Matrix4();
+    map.solids.forEach((s,i)=>{
+      const lo=s.verts[7],hi=s.verts[1];
+      transform.makeScale(hi.x-lo.x,hi.y-lo.y,hi.z-lo.z);
+      transform.setPosition((hi.x+lo.x)/2,(hi.y+lo.y)/2,(hi.z+lo.z)/2);
+      proxy.setMatrixAt(i,transform);
+    });
+    root.add(proxy);
+    void mirageMesh().then(batches=>{
+      for(const {mat,geo} of batches){
+        const o=new THREE.Mesh(geo,surface(mat));
+        o.userData.mat=mat;o.castShadow=o.receiveShadow=true;root.add(o);
+      }
+      root.parent?.traverse(o=>{if(o instanceof THREE.DirectionalLight) o.shadow.needsUpdate=true;});
+      root.remove(proxy);proxy.dispose();proxy.geometry.dispose();proxy.material.dispose();
+    }).catch(e=>console.warn('Mirage',e));
+  }
   const face = (s: Solid, f: number[]) => {
     const v = f.map((i) => s.verts[i]), n = normalize(cross(sub(v[1], v[0]), sub(v[2], v[0])));
     if (n.y < -0.9 && Math.max(...v.map((q) => q.y)) < 0.05) return;

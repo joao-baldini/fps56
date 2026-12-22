@@ -16,7 +16,7 @@ FPS tático de navegador, no espírito do CS:GO.
 - **Practice:** qualquer mapa só para você, com noclip (N), dinheiro, munição e granadas infinitos. Bots entram pelo Tab.
 - **Loja por lado:** TR e CT compram armas diferentes, como no CS. Fora da Bomba, com tudo grátis, dá para escolher dos dois lados.
 - **Modos:** Duelo, Bomba, Mata-mata, Corrida Armada, Practice e Treino. No Duelo, colete, capacete e loja são grátis; a economia liga e desliga no menu.
-- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba e Mata-mata:** Duna, Toscana e Reator, com a estrutura de rotas de Dust2, Inferno e Cache, além de Medina, Usina e Orla. **Só de Bomba:** Azulejo, Cais e Ladeira.
+- **Mapas 1v1:** Poeira, Porto, Jardim e Ringue. **Mapas de Bomba e Mata-mata:** Duna, Toscana e Reator, com a estrutura de rotas de Dust2, Inferno e Cache, além de Medina, Usina e Orla. **Só de Bomba:** Mirage, Azulejo, Cais e Ladeira.
 - **Armas:** o arsenal do CS:GO, com recuo fixo por arma, rajada, silenciador, luneta e granadas.
 - **Facas:** padrão, baioneta, butterfly, karambit, esqueleto, nômade, M9 baioneta e adagas, em Ajustes, Faca. Só a aparência muda. F inspeciona.
 - **Movimento:** strafe, contra-strafe, air strafe, fadiga de pulo e de agachamento, escadas.

@@ -56,6 +56,8 @@ export class VillaPlan {
   private style:number;
   private pattern:number;
   private pushSite:number;
+  private midFlasher=-1;
+  private midPop=0;
   private flasher=-1;
   private pop=0;
   private shift=new Map<number,number>();
@@ -82,31 +84,33 @@ export class VillaPlan {
     if (!this.roles.size) bots.filter(c=>c!==carrier).forEach((c,i)=>this.roles.set(c.p.id,i));
     const role=(c:Client)=>c===carrier?4:(this.roles.get(c.p.id)??2)%5;
     const mid=(i:number)=>this.style===0 ? i===1 || i===3 : this.style===2 ? i===0 || i===1 || i===3 : this.style===3 && i===3;
-    const stage=(i:number)=>mid(i)?s.balcony[i===1?0:i===0?2:1]:s.line[i];
+    const palace=site===0 && (this.style===1 || this.style===3) ? this.play.palace : undefined;
+    const stage=(i:number)=>palace && i===3 ? palace.exit : mid(i)?s.balcony[i===1?0:i===0?2:1]:s.line[i];
     if (!this.announced && elapsed>0) {
-      say(m.map.sites[site].name+' · '+styles[this.style]); this.announced=true;
+      say(m.map.sites[site].name+' · '+(palace?'caverna e palácio':styles[this.style])); this.announced=true;
     }
     const ready=bots.filter(c=>dist2d(c.p.pos,stage(role(c)))<3).length;
-    if (!this.launch && elapsed>0 && (ready===bots.length || (ready>=bots.length-1 && elapsed>15) || elapsed>23 || m.phaseEnd-t<28))
+    if (!this.launch && elapsed>0 && (ready===bots.length || (ready>=bots.length-1 && elapsed>15) || elapsed>(this.play.defense?29:23) || m.phaseEnd-t<28))
       this.launch=t+0.8;
     const age=this.launch ? t-this.launch : -99;
     for (const c of bots) {
       const id=c.p.id, i=role(c), isMid=mid(i), at=stage(i);
       const key='villa'+site+'-'+i+'-';
-      const look = [isMid?s.short:s.entry,...s.hold.slice(0,2)];
+      const look = [palace && i===3 ? s.plant : isMid?s.short:s.entry,...s.hold.slice(0,2)];
       if (!this.launch && this.style===4 && i===3 && elapsed<9) {
         const other=courts[1-site];
         set(c,{kind:'ir',key:key+'fake',to:other.line[2],smoke:other.entry,look:[other.entry]});
         continue;
       }
       if (!this.launch && !this.passed.has(id)) {
-        const via=isMid ? s.via : s.through;
+        const via=palace && i===3 ? palace.via : isMid ? s.via : s.through;
         if (dist2d(c.p.pos,via)<3.5 || elapsed>12 || dist2d(c.p.pos,at)<dist2d(via,at)-2) this.passed.add(id);
         else { set(c,{kind:'ir',key:key+'via',to:via,look}); continue; }
       }
       // A fumaça demora a assentar. A luz sai depois, enquanto os primeiros cruzam o portão.
       const delay=[0,0.8,1.55,0.12,0][i];
-      const util = i===0 ? {smoke:s.smoke} : i===1 ? {fire:s.fire} : i===2 ? {flash:s.flash} :
+      const fire=isMid && site===0 && this.play.palace ? s.hold[1] : s.fire;
+      const util = i===0 ? {smoke:s.smoke} : i===1 ? {fire} : i===2 ? {flash:s.flash} :
         i===3 ? {smoke:s.cut} : {};
       if (age < 2.85 + (isMid ? 0.65 : 0) + (c===carrier ? 1.25 : 0)) {
         set(c,{kind:age<delay?'juntar':'segurar',key:key+(age<delay?'prep':'release'),to:at,
@@ -120,6 +124,10 @@ export class VillaPlan {
   }
 
   listen(m:Match,team:number) {
+    if (this.midFlasher>=0 && !this.midPop) {
+      const flash=m.nades.find(n=>n.owner===this.midFlasher && n.kind==='flash');
+      if (flash) this.midPop=flash.born+1.55;
+    }
     if (this.flasher>=0 && !this.pop) {
       const flash=m.nades.find(n=>n.owner===this.flasher && n.kind==='flash');
       if (flash) this.pop=flash.born+1.55;
@@ -186,7 +194,7 @@ export class VillaPlan {
     if (pressure[hot]>=1 && pressure[hot]-pressure[1-hot]>=0.65) {
       this.rotated=hot; this.rotateUntil=m.time+5;
     } else if (m.time>this.rotateUntil) this.rotated=-1;
-    if (this.play !== AZULEJO) {
+    if (this.play !== AZULEJO && !this.play.defense) {
       const base=bots.length<=3 ? [0,1,2,0,1] : this.style===2 ? [0,1,2,2,1] : this.style===3 ? [0,1,0,2,2] : [0,1,2,0,1];
       const counts=[0,0,0], defenders=bots.slice().sort((a,b)=>(this.roles.get(a.p.id)??0)-(this.roles.get(b.p.id)??0));
       for (const c of defenders) {
@@ -225,13 +233,27 @@ export class VillaPlan {
       const j = counts[k]++;
       const variant = (this.pattern + role*7 + k*3) >>> 0;
       if (k===2) {
+        if (this.play.midUtility) {
+          const targets=this.play.midUtility, variant=(this.pattern>>>6)%5;
+          const index=(variant+j)%this.play.mid.length;
+          const job:Partial<Order>=elapsed>=22?{}:j===1||variant===1?{priority:'flash',flash:targets.flash}:
+            variant===3?{priority:'smoke',smoke:targets.smoke}:{priority:'inc',fire:targets.cart};
+          if(job.flash) this.midFlasher=c.p.id;
+          // Só abra depois da detonação, pelo mesmo andar e sem atravessar fogo.
+          const peek=targets.peek[index];
+          const open=this.midPop>0 && m.time>=this.midPop && m.time<this.midPop+2.25 &&
+            c.p.hp>55 && dist2d(c.p.pos,peek)<5 && !m.fires.some(f=>dist2d(f.pos,peek)<f.r+1);
+          set(c,{kind:'segurar',key:'guard-mid-'+index+'-'+job.priority+'-'+open,to:open?peek:this.play.mid[index],
+            look:this.play.midLook,check:this.play.midLook,...job});
+          continue;
+        }
         const index=(this.pattern+j)%middle.length;
         const to=middle[index];
         const utility = j===0 && this.style===4 && elapsed<12 ? {smoke:pt(-5,2)} : {};
         set(c,{kind:'segurar',key:'guard-mid-'+index+'-'+!!utility.smoke,to,look:midAngles,...utility});
         continue;
       }
-      const s=defense[k];
+      const s=(this.play.defense??defense)[k];
       const look=j===0 ? [...s.lane,...s.link] : [...s.link,...s.lane];
       const period=21+variant%11;
       // Deslocamento individual, sem trocar de canto no meio do contato.
@@ -245,7 +267,7 @@ export class VillaPlan {
       const key='guard-'+k+'-'+j+'-'+index;
       // Espere uma flash de verdade antes de sair. A dupla volta se houver muita pressão.
       if (paired && j===0) point=c;
-      if (paired && point && elapsed<14 && pressure[k]<1.5 && (!this.pop || m.time<=this.pop+(j?0.65:0))) {
+      if (paired && point && elapsed<(this.play.defense?19:14) && pressure[k]<1.5 && (!this.pop || m.time<=this.pop+(j?0.65:0))) {
         if (j===0) {
           set(c,{kind:'segurar',key:key+'-ready',to:s.ready,look,site:k});
           continue;
@@ -260,7 +282,7 @@ export class VillaPlan {
         set(c,{kind:'segurar',key:key+'-pair',to:j?s.follow:s.swing,look:s.lane,check:s.lane,site:k});
         continue;
       }
-      const opening=elapsed<11 && (this.style!==2 || k!==this.pushSite);
+      const opening=elapsed<(this.play.defense?18:11) && (this.style!==2 || k!==this.pushSite);
       const contact=pressure[k]>=0.45 && elapsed>8;
       const utility:Partial<Order>={};
       if (j===0 && !paired && (opening || contact)) {

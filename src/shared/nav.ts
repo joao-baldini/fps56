@@ -41,8 +41,8 @@ export class Nav {
     for (const s of map.solids) if (s.clip) for (const f of s.faces) { const b = pos.length / 3; for (const i of f) pos.push(s.verts[i].x, s.verts[i].y, s.verts[i].z); for (let i = 2; i < f.length; i++) idx.push(b, b + i - 1, b + i); }
     const make = (links: OffMeshConnectionParams[]): [NavMesh, NavMeshQuery] => {
       const r = generateSoloNavMesh(pos, idx, {
-        cs: CS, ch: CH, walkableRadius: Math.round((HULL + 0.2) / CS), walkableHeight: Math.ceil(STAND_H / CH), walkableClimb: Math.floor(STEP_H / CH), walkableSlopeAngle: 44,
-        minRegionArea: 20, mergeRegionArea: 120, maxEdgeLen: 60, maxSimplificationError: 1.1, detailSampleDist: 16, detailSampleMaxError: 1, offMeshConnections: links, bounds: [[x0, -3, z0], [x1, 9, z1]],
+        cs: CS, ch: CH, walkableRadius: map.id==='mirage'?2:Math.round((HULL + 0.2) / CS), walkableHeight: Math.ceil(STAND_H / CH), walkableClimb: Math.floor(STEP_H / CH), walkableSlopeAngle: 44,
+        minRegionArea: 20, mergeRegionArea: 120, maxEdgeLen: 60, maxSimplificationError: 1.1, detailSampleDist: 16, detailSampleMaxError: 1, offMeshConnections: links, bounds: [[x0, map.id==='mirage'?-5:-3, z0], [x1, 9, z1]],
       });
       if (!r.success) throw new Error(`malha de ${map.id}: ${r.error}`);
       return [r.navMesh, new NavMeshQuery(r.navMesh, { maxNodes: 4096 })];
@@ -50,6 +50,8 @@ export class Nav {
     // primeira malha: só o chão; dela saem as beiradas de onde dá para pular para baixo
     let [mesh, q] = make([]); this.q = q; this.only(mesh, seeds);
     const drops = this.edges(x0, z0, x1, z1);
+    for(const [startPosition,endPosition] of map.drops??[]) drops.push({startPosition,endPosition,radius:0.65,bidirectional:false});
+    if(map.crawl) drops.push({startPosition:map.crawl[0],endPosition:map.crawl[1],radius:0.6,bidirectional:true});
     if (drops.length) { q.destroy(); mesh.destroy(); [mesh, q] = make(drops); this.q = q; this.only(mesh, seeds); }
     this.mesh = mesh;
     for (let cx = 0; cx * STEP < x1 - x0; cx++) for (let cz = 0; cz * STEP < z1 - z0; cz++) for (const p of this.levels(x0 + (cx + 0.5) * STEP, z0 + (cz + 0.5) * STEP)) {
@@ -72,7 +74,7 @@ export class Nav {
   /** Pisos alcançáveis numa coluna. */
   private levels(x: number, z: number, min = -9): Vec3[] {
     const out: Vec3[] = [];
-    for (const h of this.world.ray(v3(x, 14, z), v3(0, -1, 0), 18)) {
+    for (const h of this.world.ray(v3(x, 14, z), v3(0, -1, 0), 20)) {
       if (h.normal.y < 0.7 || 14 - h.enter < min || 14 - h.enter > 5) continue; const n = this.q.findNearestPoly(v3(x, 14 - h.enter, z), { halfExtents: v3(0.75, 0.35, 0.75) }), p = n.nearestPoint;
       if (n.nearestRef && !out.some((o) => dist(o, p) < 0.8)) out.push(clone(p));
     }

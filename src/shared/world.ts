@@ -161,6 +161,19 @@ export class World {
   /** Há linha livre entre dois pontos? */
   clear(a: Vec3, b: Vec3): boolean {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    if (this.brushes.length>3000) {
+      // Limita a busca às células atravessadas em mapas importados.
+      const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))/CELL));
+      let p=a;
+      for(let i=1;i<=steps;i++){
+        const q=i===steps?b:v3(a.x+dx*i/steps,a.y+dy*i/steps,a.z+dz*i/steps);
+        for(const br of this.gather(Math.min(p.x,q.x),Math.min(p.y,q.y),Math.min(p.z,q.z),
+          Math.max(p.x,q.x),Math.max(p.y,q.y),Math.max(p.z,q.z),false))
+          if(slab(br,a,dx,dy,dz) && this.clip(br,a,dx,dy,dz)) return false;
+        p=q;
+      }
+      return true;
+    }
     for (const br of this.brushes) {
       if (!br.shot) continue;
       if (slab(br, a, dx, dy, dz) && this.clip(br, a, dx, dy, dz)) return false;
@@ -191,7 +204,8 @@ export class World {
   ray(a: Vec3, dir: Vec3, maxDist: number): RayHit[] {
     const out: RayHit[] = [];
     const dx = dir.x * maxDist, dy = dir.y * maxDist, dz = dir.z * maxDist;
-    for (const br of this.brushes) {
+    const candidates=dx===0 && dz===0?this.gather(a.x,Math.min(a.y,a.y+dy),a.z,a.x,Math.max(a.y,a.y+dy),a.z,false):this.brushes;
+    for (const br of candidates) {
       if (!br.shot || !slab(br, a, dx, dy, dz) || !this.clip(br, a, dx, dy, dz)) continue;
       if (this.ce < 0) continue;
       const p = br.planes, e = this.cei, l = this.cli;

@@ -83,7 +83,7 @@ export class Bot implements Brain {
   private shop(m: Match, c: Client): void {
     this.bought = true; if (m.free || m.mode.ladder) return;
     const p = c.p, q = this.squad, atk = m.side(p.team) === 0, buy = (i: string) => m.buy(c, i), kit = () => { if (m.mode.bomb && !atk) buy('kit'); }, nades = (keep: number) => { for (const n of ['smoke', 'flash', atk ? 'molotov' : 'inc', 'he']) if (p.money > keep + 600 && this.r() < this.sk.nade + 0.25) buy(n); };
-    if (!atk && m.map.id==='azulejo') {
+    if (!atk && (m.map.id==='azulejo'||m.map.play?.defense)) {
       const item=q.orders.get(p.id)?.priority;
       // Reserve o rifle no armado. Evite deixar dois defensores sem colete no pistol.
       const reserve=q.buy==='cheia'?3550:q.buy==='eco'?1800:0;
@@ -159,11 +159,18 @@ export class Bot implements Brain {
     const { m, p, t } = this; while (this.pi < this.path.length && dist2d(p.pos, this.path[this.pi]) < (this.pi === this.path.length - 1 ? 0.35 : 0.5)) this.pi++;
     if (this.pi >= this.path.length) { if (t > this.repathAt && this.goal && dist2d(p.pos, this.goal) > 2.5) this.go(this.goal, this.key); return 0; }
     const q = this.path[this.pi]; let dx = q.x - p.pos.x, dz = q.z - p.pos.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const vent=m.map.crawl;
+    if (vent && Math.abs(p.pos.z-vent[0].z)<1.2 && p.pos.x>vent[0].x-0.36 && p.pos.x<vent[1].x+0.36 &&
+        Math.min(Math.abs(q.x-vent[0].x),Math.abs(q.x-vent[1].x))<0.6 && Math.abs(q.z-vent[0].z)<0.48) {
+      // Centralize no vão antes de agachar e só levante depois de sair pelo outro lado.
+      const error=vent[0].z-p.pos.z;
+      return Btn.CROUCH | (Math.abs(error)>0.09 ? this.keys(dx*0.36,Math.sign(error)) : this.keys(dx,0));
+    }
     // desvia de companheiros: jogadores são sólidos
     for (const o of m.clients.values()) { if (o === this.c || !o.p.alive) continue; const ox = o.p.pos.x - p.pos.x, oz = o.p.pos.z - p.pos.z, d = Math.hypot(ox, oz); if (d > 1.25 || d < 0.01 || Math.abs(o.p.pos.y - p.pos.y) > 1.5 || (ox * dx + oz * dz) / d < 0.3) continue; const s = dx * oz - dz * ox > 0 || (Math.abs(dx * oz - dz * ox) < 0.05 && this.c.p.id % 2) ? -1 : 1; dx += -dz * s * 0.9; dz += dx * s * 0.9; }
     if (t < this.dodgeAt) { const a = dx; dx = dx * 0.2 - dz * this.dodge; dz = dz * 0.2 + a * this.dodge; }
     if (t - this.stuckAt > 0.5) { if (dist2d(p.pos, this.stuckPos) < 0.3) { if (this.jumpAt > t - 1.6) { this.dodge = this.r() < 0.5 ? -1 : 1; this.dodgeAt = t + 0.35; this.go(this.goal!, this.key); } this.jumpAt = t; } this.stuckAt = t; this.stuckPos = clone(p.pos); }
-    if (t - this.jumpAt < 0.05) this.b |= Btn.JUMP; return this.keys(dx, dz);
+    return this.keys(dx, dz) | (m.map.crawl && t-this.jumpAt<0.05 ? Btn.JUMP : 0);
   }
   /** Ponto mais distante do caminho ainda visível: pré-mira na próxima quina. */
   private ahead(): Vec3 | null {

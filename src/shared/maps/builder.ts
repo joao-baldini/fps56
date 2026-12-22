@@ -38,7 +38,16 @@ export interface Court {
   /** Cantos a limpar, 6 postos da defesa (0 e 4 vigiam a entrada, 1 e 3 a segunda), pós-plante e retomada. */ clear: Vec3[]; hold: Vec3[]; after: Vec3[]; recover: Vec3[];
 }
 /** Jogadas de um mapa: ponto A, ponto B e os postos do meio. */
-export interface Play { courts: Court[]; mid: Vec3[]; midLook: Vec3[] }
+export interface GuardPost {
+  long:Vec3[]; cross:Vec3[]; lane:Vec3[]; link:Vec3[];
+  choke:Vec3; connection:Vec3; swing:Vec3; trail:Vec3; ready:Vec3; follow:Vec3; spare:Vec3; flash:Vec3;
+}
+export interface Play {
+  courts: Court[]; mid: Vec3[]; midLook: Vec3[];
+  defense?: GuardPost[];
+  palace?: { via:Vec3; exit:Vec3 };
+  midUtility?: { cart:Vec3; flash:Vec3; smoke:Vec3; peek:Vec3[] };
+}
 
 export interface GameMap {
   id: string;
@@ -63,6 +72,10 @@ export interface GameMap {
   plan?: { floors: Floor[]; from: number };
   /** Jogadas dos bots neste mapa. Sem elas, eles leem o mapa pela malha. */
   play?: Play;
+  /** Saltos de descida, da varanda até o piso inferior. */
+  drops?: [Vec3,Vec3][];
+  /** Passagem baixa e estreita entre duas superfícies navegáveis. */
+  crawl?: [Vec3,Vec3];
   /** Pinta no chão a letra e o contorno dos bombsites. */
   painted?: boolean;
   /** Limites jogáveis (x0, z0, x1, z1), usados pelo radar e pela malha dos bots. */
