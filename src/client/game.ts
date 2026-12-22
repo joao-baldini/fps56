@@ -178,7 +178,7 @@ export class Game {
 
     this.fx.setZones(s.zones, m.time); this.fx.update(dt);
     const d = normalize(S.map.theme.sunDir); this.lit += ((S.world.clear(eye, mad(eye, d, 40)) ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 8));
-    const k = ((1 - VIEW_TRACK) / VIEW_TRACK) * DEG; this.vm.update(p, dt, sp, { yaw: this.yaw - this.px * DEG, pitch: this.pitch + this.py * DEG, px: this.px * k, py: this.py * k }, this.lit, (a - 1) * DT);
+    this.vm.update(p, dt, sp, { yaw: this.yaw, pitch: this.pitch }, this.lit, (a - 1) * DT);
     const show = p.alive && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
     this.pipe.render(this.scene, this.cam, show ? this.vm : null); this.hud.update(dt);
   }

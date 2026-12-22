@@ -35,8 +35,8 @@ class Spring {
   hit(peak: number): void { this.v += peak * this.w * Math.E; }
   set(x = 0): void { this.x = x; this.v = 0; }
 }
-/** Para onde a câmera aponta e quanto do recuo ela não acompanha (a arma mostra o resto), em radianos. */
-export interface View { yaw: number; pitch: number; px: number; py: number }
+/** Para onde o jogador aponta, em radianos e sem o recuo: como em viewmodel_recoil 0, a arma não sobe com a rajada. */
+export interface View { yaw: number; pitch: number }
 
 /** Arma e mãos em primeira pessoa: cena própria, sem atravessar paredes. */
 /** Clarão pequeno da boca do cano: miolo claro e pontas curtas, que somem antes da borda. */
@@ -77,13 +77,13 @@ export class ViewModel {
     if (id === 'dualies') { this.twin = weaponModel(id); this.rig.add(this.twin.root, this.r2); }
   }
 
-  /** A arma persegue a câmera com 100 ms de atraso (CalcViewModelLag) e aponta para onde o recuo leva a bala. */
+  /** A arma persegue a câmera com 100 ms de atraso (CalcViewModelLag). */
   private follow(v: View, dt: number): void {
     this.clock += dt; const h = this.trail, at = this.clock - SWAY.lag; h.push({ t: this.clock, yaw: v.yaw, pitch: v.pitch }); while (h.length > 2 && h[1].t <= at) h.shift();
     const a = h[0], b = h[1] ?? a, k = b.t > a.t ? clamp((at - a.t) / (b.t - a.t), 0, 1) : 0, s = SWAY.scale * U;
     // o mouse chega aos solavancos; a mola tira o serrilhado e deixa a arma assentar quando ele para
     const y = this.swayX.to(angDiff(v.yaw, a.yaw + angDiff(b.yaw, a.yaw) * k), dt), q = this.swayY.to(v.pitch - lerp(a.pitch, b.pitch, k), dt);
-    this.pivot.position.set(Math.sin(y) * Math.cos(q) * s, -Math.sin(q) * s, -(1 - Math.cos(y) * Math.cos(q)) * s); this.pivot.rotation.set(v.py, -v.px, 0);
+    this.pivot.position.set(Math.sin(y) * Math.cos(q) * s, -Math.sin(q) * s, -(1 - Math.cos(y) * Math.cos(q)) * s);
   }
 
   /** `lead`: quanto o quadro está longe do último tick (negativo), para as animações correrem no tempo da tela e não em degraus de 1/64 s. */
@@ -119,7 +119,7 @@ export class ViewModel {
     const ins = hump(this.look, 0, 0.45, 2.3, 2.8) * (rl || p.zoom ? 0 : 1), turn = this.look < 3 ? hump(this.look, 0.1, 0.6, 1.15, 1.6) - hump(this.look, 1.15, 1.6, 2.2, 2.7) : 0;
     this.rig.position.set(lerp(base[0], 0, a) + (bl * 0.8 + this.shift * free) * U - ins * 0.05, lerp(base[1], -this.gun.sight - 0.001, a) + (bv * 0.1 - (run * BOB.lower) / 40) * U * free - draw * 0.2 - land * 0.022 - air + tilt * 0.022 - crouch * 0.006 * (1 - a) + ins * 0.03, lerp(base[2], -0.25, a) - bv * 0.4 * U + this.kick * 0.028 * heavy * (1 - a * 0.4));
     this.rig.scale.setScalar(lerp(SIZE, 1, a)); // na mira óptica volta ao tamanho cheio, para a mira ficar alinhada
-    this.rig.rotation.set(this.kick * 0.036 * heavy * (1 - a * 0.75) + bv * 0.4 * DEG - draw * 0.7 + tilt * 0.3 + ins * 0.12, -bl * 0.3 * DEG + free * 0.035 + turn * 0.75, this.roll * this.kick * 0.09 - bv * 0.5 * DEG + tilt * 0.42 + turn * 0.7);
+    this.rig.rotation.set(this.kick * 0.006 * heavy * (1 - a * 0.75) + bv * 0.4 * DEG - draw * 0.7 + tilt * 0.3 + ins * 0.12, -bl * 0.3 * DEG + free * 0.035 + turn * 0.75, this.roll * this.kick * 0.09 - bv * 0.5 * DEG + tilt * 0.42 + turn * 0.7);
     // a faca tem mãos e poses próprias; do resto usa só o balanço
     const kn = w.cls === 'knife' && id !== 'c4'; this.held.visible = kn && p.alive;
     if (kn) { this.held.scale.setScalar(SIZE); this.held.position.set((bl * 0.8 + this.shift) * U + S.vmX * 0.012 + GRIP[0] * (1 - SIZE), GRIP[1] * (1 - SIZE) + (bv * 0.1 - (run * BOB.lower) / 40) * U - land * 0.022 - air - crouch * 0.006 + (S.vmZ - 1) * 0.012, GRIP[2] * (1 - SIZE) - bv * 0.4 * U - S.vmY * 0.014); this.held.rotation.set(bv * 0.4 * DEG, -bl * 0.3 * DEG, -bv * 0.5 * DEG); this.knife.update(dt); }
@@ -149,7 +149,7 @@ export class ViewModel {
     if (pump) this.l.position.z += sl.position.z;
     if (this.twin) {
       const y = rl ? Math.sin(clamp(rl, 0, 1) * Math.PI) * -0.12 : 0; g.root.position.set(0.12, y, 0); this.r.position.set(0.12, y, 0); this.twin.root.position.set(-0.12, y, 0); this.r2.position.set(-0.12, y, 0);
-      this.twin.slide.position.z = alt ? empty : zs; g.root.rotation.set(alt ? this.kick * 0.09 : 0, 0.03, 0); this.twin.root.rotation.set(alt ? 0 : this.kick * 0.09, -0.03, 0); g.mag.position.set(0, 0, 0);
+      this.twin.slide.position.z = alt ? empty : zs; g.root.rotation.set(alt ? this.kick * 0.015 : 0, 0.03, 0); this.twin.root.rotation.set(alt ? 0 : this.kick * 0.015, -0.03, 0); g.mag.position.set(0, 0, 0);
     }
 
     this.sun.intensity += (lerp(0.35, 2.6, lit) - this.sun.intensity) * e(8); this.hemi.intensity = lerp(0.7, 1, lit); this.scene.environmentIntensity = lerp(0.55, 0.95, lit);
@@ -157,6 +157,6 @@ export class ViewModel {
     this.flash.visible = this.flashT > 0; this.flashT -= dt; this.flash.position.copy(this.muzzle); if (this.flash.visible) this.flash.scale.setScalar(this.star * (a > 0.5 ? 0.6 : 1));
     this.rig.visible = p.alive && !kn && !(w.scope === 'full' && p.zoom > 0) && this.ads < 0.6;
   }
-  private swayX = new Spring(60); private swayY = new Spring(60); private kickS = new Spring(30); private rollS = new Spring(24); private landS = new Spring(12); private airS = new Spring(16); private crouchS = new Spring(22); private bobS = new Spring(16); private shiftS = new Spring(12);
+  private swayX = new Spring(60); private swayY = new Spring(60); private kickS = new Spring(38); private rollS = new Spring(24); private landS = new Spring(12); private airS = new Spring(16); private crouchS = new Spring(22); private bobS = new Spring(16); private shiftS = new Spring(12);
   private screw = 0; private screwId = ''; private wasBare = false;
 }
