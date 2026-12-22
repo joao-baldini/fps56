@@ -105,10 +105,12 @@ export class Squad {
   private stage: 'espalhar' | 'juntar' | 'entrar' | 'depois' = 'espalhar'; private stageAt = 0; private wait = 0; private site = 0; private lanes: number[] = []; private rush = false; private taste: number[] = []; private seenBy: number[] = [];
   private post = new Map<number, number>(); private spots: Spot[] = []; private retake = false; private plantAt: Vec3 | null = null; private dropAt = 0; private lost = 0; private strength = 0;
 
-  static of(nav: Nav, m: Match, team: number): Squad { let s = store.get(m); if (!s) store.set(m, (s = new Map())); let q = s.get(team); if (!q) s.set(team, (q = new Squad(nav, m, team))); return q; }
+  /** Cada um por si: `solo` é o jogador, e a equipe é só ele. */
+  private solo = -1;
+  static of(nav: Nav, m: Match, team: number, solo = -1): Squad { const k = solo < 0 ? team : 100 + solo; let s = store.get(m); if (!s) store.set(m, (s = new Map())); let q = s.get(k); if (!q) { s.set(k, (q = new Squad(nav, m, team))); q.solo = solo; } return q; }
   private constructor(nav: Nav, m: Match, team: number) { this.nav = nav; this.team = team; this.tac = Tactics.of(nav, m); this.r = rng(m.planSeed + m.tickN * 31 + team * 977 + 5 + Math.floor(m.map.solids.length)); this.taste = m.map.sites.map(() => 1); this.seenBy = m.map.sites.map(() => 1); }
 
-  private mates(m: Match): Client[] { return [...m.clients.values()].filter((c) => c.p.team === this.team && c.p.alive); }
+  private mates(m: Match): Client[] { return [...m.clients.values()].filter((c) => (this.solo < 0 ? c.p.team === this.team : c.p.id === this.solo) && c.p.alive); }
   private bots(m: Match): Client[] { return this.mates(m).filter((c) => c.brain); }
   private pick<T>(l: T[]): T { return l[Math.floor(this.r() * l.length)]; }
   private weigh(w: number[]): number { let x = this.r() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) if ((x -= w[i]) <= 0) return i; return w.length - 1; }
@@ -116,7 +118,7 @@ export class Squad {
   /** Nome do lugar, se o mapa tiver. */
   static place(m: Match, p: Vec3): string { let best = '', area = Infinity; for (const z of m.map.places ?? []) { const a = (z.x1 - z.x0) * (z.z1 - z.z0); if (a < area && p.x > z.x0 && p.x < z.x1 && p.z > z.z0 && p.z < z.z1) { area = a; best = z.name; } } return best || m.siteAt(p); }
   private say(m: Match, c: Client | undefined, text: string, gap = 3): void {
-    if (!c || m.time < this.radioAt) return; this.radioAt = m.time + gap;
+    if (!c || this.solo >= 0 || m.time < this.radioAt) return; this.radioAt = m.time + gap;
     for (const o of m.clients.values()) if (o.p.team === this.team && !o.brain) m.emit({ k: 'radio', p: c.p.id, text }, o.p.id);
   }
 

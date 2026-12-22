@@ -1,3 +1,4 @@
+import { rival } from '../../shared/modes.ts';
 import type { Game } from '../game.ts';
 import { settings, type Settings } from '../settings.ts';
 import { paintRadar, radarPlan, type Mark } from './radar.ts';
@@ -62,7 +63,7 @@ export class Hud {
     else if (e.k === 'half') this.say('Troca de lado', G.snap.m.free ? '' : 'O dinheiro volta para $800', 4);
     else if (e.k === 'round') { const won = e.winner === G.me.team, why = { elim: 'Eliminação', time: 'Tempo esgotado', boom: 'A bomba explodiu', defuse: 'Bomba desarmada', draw: 'Empate em vida', left: '', target: '' }[e.reason]; this.say(e.winner < 0 ? 'Rodada empatada' : won ? 'Rodada vencida' : 'Rodada perdida', `${why}. ${this.report(e.report)}${G.snap.m.free ? '' : ` +$${e.money}`}`, 5); }
     else if (e.k === 'planted') this.say(`Bomba plantada no ${e.site}`, '', 3); else if (e.k === 'level' && e.p === me) this.say(WEAPONS[GUN_LADDER[Math.min(GUN_LADDER.length - 1, e.level)]].name, `Nível ${Math.min(GUN_LADDER.length, e.level + 1)} de ${GUN_LADDER.length}`, 1.6);
-    else if (e.k === 'shot' && e.p !== me && !e.quiet && G.snap.players.some((q) => q.id === e.p && q.team !== G.me.team)) this.spots.set(e.p, { pos: e.o, t: 1.5 });
+    else if (e.k === 'shot' && e.p !== me && !e.quiet && G.snap.players.some((q) => q.id === e.p && rival(G.s.mode, q, G.me))) this.spots.set(e.p, { pos: e.o, t: 1.5 });
   }
   private line(h: string): void { const d = $(`<div class="plate">${h}</div>`); this.el.log.append(d); while (this.el.log.children.length > 5) this.el.log.firstElementChild!.remove(); setTimeout(() => d.remove(), 7000); }
   /** Foto da faca escolhida, ou da padrão enquanto as outras não carregam. */
@@ -91,6 +92,11 @@ export class Hud {
       this.set('score',wing(1)+'<div class="clock'+(planted || left<=10?' urgent':'')+'">'+clock+
         '<small>'+label+'</small></div>'+wing(0));
     }
+    else if (G.s.mode.ffa) {
+      // cada um por si: a sua conta, o relógio e o melhor dos outros
+      const l = [...G.snap.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths), top = l.find((q) => q.id !== p.id);
+      this.set('score', `<div class="big t${p.team}">${p.kills}<small>${l.findIndex((q) => q.id === p.id) + 1}º lugar</small></div><div class="t ${!wait && left < 10 ? 'low' : ''}">${clock}<small>${wait ? 'esperando' : m.phase === 'freeze' ? 'compra' : `até ${m.target}`}</small></div><div class="big t${1 - p.team}">${top?.kills ?? 0}<small>${top ? esc(top.name) : ''}</small></div>`);
+    }
     else this.set('score', `<div class="big t${p.team}">${m.score[p.team]}${up(p.team)}</div><div class="t ${!wait && (left < 10 || planted) ? 'low' : ''}">${clock}<small>${planted ? 'bomba' : wait ? 'esperando' : m.phase === 'freeze' ? 'compra' : `até ${m.target}`}</small></div><div class="big t${foe}">${m.score[foe]}${up(foe)}</div>`);
     this.el.money.hidden = !G.s.mode.practice && (m.free || !G.s.mode.rounds); this.set('money', G.s.mode.practice ? '$ ∞' : `$${p.money}`);
     this.set('vit', `<span><span class="big ${v.hp < 30 ? 'low' : ''}">${v.hp}</span> <small>vida</small></span><span><span class="big">${v.armor}</span> <small>colete${v.helmet ? ' + capacete' : ''}</small></span>`);
@@ -118,7 +124,7 @@ export class Hud {
   }
   private radar(dt: number): void {
     const G = this.game, p = G.me, b = G.snap.m.bomb, marks: Mark[] = [], full = G.board && settings.mmFull, px = settings.mmOn ? Math.round((190 * settings.mmSize) / 100) : 0;
-    for (const q of G.snap.players) { if (!q.alive) this.spots.delete(q.id); else if (q.id !== p.id && q.team === p.team) { if (q.id !== G.eyes?.p.id) marks.push({ x: q.pos.x, z: q.pos.z, color: '#3f8fd0', r: 4.2, yaw: q.yaw }); } else if (G.seen.has(q.id)) this.spots.set(q.id, { pos: q.pos, t: 0.6 }); }
+    for (const q of G.snap.players) { if (!q.alive) this.spots.delete(q.id); else if (q.id !== p.id && !rival(G.s.mode, q, p)) { if (q.id !== G.eyes?.p.id) marks.push({ x: q.pos.x, z: q.pos.z, color: '#3f8fd0', r: 4.2, yaw: q.yaw }); } else if (G.seen.has(q.id)) this.spots.set(q.id, { pos: q.pos, t: 0.6 }); }
     for (const [i, s] of this.spots) { s.t -= dt; if (s.t > 0) marks.push({ x: s.pos.x, z: s.pos.z, color: '#d5392a', r: 4.5 }); else this.spots.delete(i); }
     if (b.state === 'planted' || (b.state === 'dropped' && G.snap.m.sides[p.team] === 0)) marks.push({ x: b.pos.x, z: b.pos.z, color: '#ffd21f', r: 4, stick: true });
     const key = `${px}${settings.mmRound}`; if (this.mm !== key) { this.mm = key; this.root.style.setProperty('--mm', `${px}px`); this.el.radar.classList.toggle('round', settings.mmRound); }

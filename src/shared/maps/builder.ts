@@ -57,7 +57,7 @@ export interface GameMap {
   place: string;
   blurb: string;
   /** Duelo, mapa grande (mata-mata e bomba), só bomba ou sala de treino. */
-  kind: 'duelo' | 'grande' | 'bomba' | 'treino';
+  kind: 'duelo' | 'grande' | 'tdm' | 'bomba' | 'treino';
   theme: Theme;
   solids: Solid[];
   /** A física usa a malha desenhada (maps/shell.ts), que precisa ser baixada antes. */

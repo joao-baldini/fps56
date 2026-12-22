@@ -16,7 +16,7 @@ export function play(mode: ModeId, id: string, o: { slots?: [number, number]; ta
   const kills = all.reduce((s, c) => s + c.p.kills, 0);
   console.log(mode, id, m.slots.join('v'), Math.round(m.time) + 's', m.score.join('x'), 'mortes', kills, 'tick médio', (sum / ticks).toFixed(2), JSON.stringify(Object.fromEntries(Object.entries(n).filter(([k]) => /round|plant/.test(k)))));
   assert.equal(m.phase, 'over'); assert.ok(kills > 0, 'ninguém se encontrou'); assert.ok(sum / ticks < 4, 'tick caro demais');
-  if (def.dm) { assert.ok(all.every((c) => c.p.kills + c.p.deaths > 0), 'alguém ficou de fora'); assert.equal(m.score[0] + m.score[1], kills); }
+  if (def.dm) { assert.ok(all.every((c) => c.p.kills + c.p.deaths > 0), 'alguém ficou de fora'); if (def.ffa) { const top = Math.max(...all.map((c) => c.p.kills)); assert.equal(m.score[0], top); assert.equal(m.clients.get(m.winner)?.p.kills, top); } else assert.equal(m.score[0] + m.score[1], kills); }
   return { n, m };
 }
 export const full = (mode: ModeId, id: string, o?: Parameters<typeof play>[2]): void => { test(`partida completa de bots: ${mode} em ${id}${o?.slots ? `, ${o.slots.join(' contra ')}` : ''}`, () => { play(mode, id, o); }); };

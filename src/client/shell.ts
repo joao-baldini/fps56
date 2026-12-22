@@ -2,7 +2,7 @@ import { fit } from '../shared/maps/shell.ts';
 import { hasShell } from '../shared/world.ts';
 import type { GameMap } from '../shared/maps/builder.ts';
 
-const FILES: Record<string, URL> = { mirage: new URL('./render/mirage.bin', import.meta.url), prison: new URL('./render/mapas/prison.bin', import.meta.url) };
+const FILES: Record<string, URL> = { mirage: new URL('./render/mirage.bin', import.meta.url), prison: new URL('./render/mapas/prison.bin', import.meta.url), hangar: new URL('./render/mapas/hangar.bin', import.meta.url) };
 const coming = new Map<string, Promise<ArrayBuffer>>();
 /** Malha de um mapa importado: a mesma que se vê é a que para a bala e o corpo. Baixa uma vez só. */
 export function meshData(id: string): Promise<ArrayBuffer> {

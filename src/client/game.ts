@@ -1,3 +1,4 @@
+import { rival } from '../shared/modes.ts';
 import { StairCamera } from './stairCamera.ts';
 import * as THREE from 'three';
 import { Btn, DT, RUN_SPEED, VIEW_TRACK } from '../shared/constants.ts';
@@ -89,7 +90,7 @@ export class Game {
     else if (a === 'ready') this.act({ a: 'ready' });
   }
   /** Próximo companheiro vivo para assistir. */
-  private follow(d: number): void { const l = this.snap.players.filter((o) => o.alive && o.team === this.me.team && o.id !== this.me.id); if (!l.length) { this.watch = -1; return; } const i = l.findIndex((o) => o.id === this.watch), o = l[(i + d + l.length) % l.length]; this.watch = o.id; this.yaw = o.yaw; this.pitch = -0.12; }
+  private follow(d: number): void { const l = this.snap.players.filter((o) => o.alive && o.id !== this.me.id && !rival(this.s.mode, o, this.me)); if (!l.length) { this.watch = -1; return; } const i = l.findIndex((o) => o.id === this.watch), o = l[(i + d + l.length) % l.length]; this.watch = o.id; this.yaw = o.yaw; this.pitch = -0.12; }
   private cycle(d: number): void {
     const p = this.me, o = [p.guns[0] ? '1' : '', p.guns[1] ? '2' : '', '3', ...NADES.filter((n) => p.nades[n]), p.bomb ? '5' : ''].filter(Boolean), i = o.indexOf(p.slot === C4_SLOT ? '5' : p.slot === 4 ? p.nade : p.slot === 5 ? '3' : String(p.slot));
     this.sel = o[(i + d + o.length) % o.length];
@@ -153,7 +154,7 @@ export class Game {
       case 'planting': sound.plant(pos(e.p)); break;
       case 'defusing': sound.device(this.snap.m.bomb.pos, 'defuse'); break;
       case 'planted': this.beep = 0.35; sound.tone('plant', e.pos); break;
-      case 'round': case 'over': sound.tone(e.winner === this.me.team ? 'win' : 'lose'); break;
+      case 'round': case 'over': sound.tone(e.winner === (this.s.mode.ffa ? this.me.id : this.me.team) ? 'win' : 'lose'); break;
     }
   }
   private gunAlt(): boolean { const p = this.me; return !!(p.slot === 1 ? p.guns[0] : p.slot === 2 ? p.guns[1] : null)?.alt; }
@@ -232,8 +233,8 @@ export class Game {
       if (o.id === me.id || !o.alive) continue;
       if (o.ground && v > LOUD) { u.stride += v * dt; if (u.stride > 1.9 && !(this.paused && !S.online)) { u.stride = 0; this.foot(at, true); } }
       const h = v3(at.x, at.y + 1.4, at.z), d = normalize(v3(h.x - eye.x, h.y - eye.y, h.z - eye.z));
-      const dot = d.x * f.x + d.y * f.y + d.z * f.z; if (o.id === this.eyes?.p.id || !this.view.alive || dot < 0.6 || (o.team === me.team && dot < 0.99) || !S.world.clear(eye, h) || S.smoked(eye, h)) continue;
-      if (o.team !== me.team) this.seen.add(o.id);
+      const dot = d.x * f.x + d.y * f.y + d.z * f.z; if (o.id === this.eyes?.p.id || !this.view.alive || dot < 0.6 || (!rival(S.mode, o, me) && dot < 0.99) || !S.world.clear(eye, h) || S.smoked(eye, h)) continue;
+      if (rival(S.mode, o, me)) this.seen.add(o.id);
       // nome de quem está sob a mira: distância lateral menor que a largura do corpo
       const R = Math.hypot(at.x - eye.x, at.z - eye.z), fh = Math.hypot(f.x, f.z), side = Math.abs((at.x - eye.x) * f.z - (at.z - eye.z) * f.x) / (fh || 1), y = eye.y + (f.y / (fh || 1)) * R; if (!this.train && side < 0.35 && y > at.y && y < at.y + 1.85) this.aim = { name: o.name, team: o.team };
     }

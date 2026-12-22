@@ -2,7 +2,7 @@ import { DT } from '../shared/constants.ts';
 import { clamp, len, sub, v3, type Vec3 } from '../shared/math.ts';
 import { stepPlayer, type Cmd, type PlayerState } from '../shared/player.ts';
 import { MAX_TEAM, Match, smoked, type Client } from '../shared/match.ts';
-import { MODES, type ModeDef, type ModeId } from '../shared/modes.ts';
+import { MODES, type ModeDef, type ModeId, rival } from '../shared/modes.ts';
 import { mapReady } from './shell.ts';
 import { World } from '../shared/world.ts';
 import { botName, type Difficulty } from '../shared/skills.ts';
@@ -147,7 +147,7 @@ export class GuestSession extends Session {
     const m = this.snap.m, say = (e: GameEvent) => { if (live) this.queue.push(e); };
     stepPlayer(p, c, this.world, DT, {
       frozen: m.phase === 'freeze' || m.phase === 'wait' || m.phase === 'over', locked: m.act?.pid === p.id, infiniteReserve: !this.mode.rounds, endless: this.mode.practice, noclip: this.mode.practice,
-      others: this.snap.players.filter((o) => o.id !== p.id && o.alive && (!this.mode.dm || o.team !== p.team)), onShot: (_, s) => say({ k: 'shot', p: p.id, w: s.weapon.id, o: s.origin, d: s.dirs, hit: false, quiet: false, n: p.shots }),
+      others: this.snap.players.filter((o) => o.id !== p.id && o.alive && (!this.mode.dm || rival(this.mode, o, p))), onShot: (_, s) => say({ k: 'shot', p: p.id, w: s.weapon.id, o: s.origin, d: s.dirs, hit: false, quiet: false, n: p.shots }),
       onReload: () => say({ k: 'reload', p: p.id }), onDry: () => say({ k: 'dry', p: p.id }), onAlt: () => say({ k: 'alt', p: p.id }),
     });
   }

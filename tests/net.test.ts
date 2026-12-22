@@ -63,11 +63,11 @@ test('tamanho dos pacotes: um estado cabe em poucos kB', () => {
   const a = size('poeira', 'duelo'), b = size('medina', 'mata'); console.log('estado:', a, 'bytes com 2,', b, 'bytes com 12'); assert.ok(a < 3000 && b < 5000);
   for (const bad of [null, {}, [1], [[1, 2]], Array(17).fill([])]) assert.equal(unslim(bad), null);
 });
-test('mata-mata em sala: gente entra no lugar de bots, o total fica em 12 e a saída devolve o bot', () => {
-  const map = readyMap('usina'), h = new LocalSession(map, 'mata', { name: 'Ana', economy: false, room: true }), list = () => [...h.match.clients.values()], count = () => list().length, humans = (t: number) => list().filter((c) => !c.brain && c.p.team === t).length;
+test('TDM em sala: gente entra no lugar de bots, o total fica em 12 e a saída devolve o bot', () => {
+  const map = readyMap('usina'), h = new LocalSession(map, 'tdm', { name: 'Ana', economy: false, room: true }), list = () => [...h.match.clients.values()], count = () => list().length, humans = (t: number) => list().filter((c) => !c.brain && c.p.team === t).length;
   let seq = 0; const gs: GuestSession[] = [], ls: ReturnType<typeof link>[] = [], turn = () => { seq++; h.step({ seq, b: 0, yaw: 0, pitch: 0, sel: '', rt: h.rt }); for (const l of ls) l.tick(); for (const g of gs) { g.step({ seq, b: Btn.FWD, yaw: g.me.yaw, pitch: 0, sel: '', rt: g.rt }); g.advance(DT, 1); } };
   assert.equal(count(), 12); assert.equal(new Set(list().map((c) => c.p.name)).size, 12);
-  const enter = (name: string) => { const l = link(3, 0.05); let go: Extract<ToGuest, { t: 'go' }> | null = null; l.b.onmsg = (s) => { const m = unpack<ToGuest>(s); if (m?.t === 'go') go = m; }; h.join(name, l.a); for (let i = 0; i < 4; i++) l.tick(); assert.ok(go); gs.push(new GuestSession(map, 'mata', (go as Extract<ToGuest, { t: 'go' }>).snap, l.b)); ls.push(l); };
+  const enter = (name: string) => { const l = link(3, 0.05); let go: Extract<ToGuest, { t: 'go' }> | null = null; l.b.onmsg = (s) => { const m = unpack<ToGuest>(s); if (m?.t === 'go') go = m; }; h.join(name, l.a); for (let i = 0; i < 4; i++) l.tick(); assert.ok(go); gs.push(new GuestSession(map, 'tdm', (go as Extract<ToGuest, { t: 'go' }>).snap, l.b)); ls.push(l); };
   for (let i = 0; i < 300; i++) turn(); enter('Bia'); assert.deepEqual([count(), humans(0), humans(1)], [12, 1, 1]); enter('Caio'); enter('Duda'); assert.deepEqual([count(), humans(0), humans(1)], [12, 2, 2]);
   for (let i = 0; i < 400; i++) turn(); for (const g of gs) { assert.equal(g.closed, ''); assert.equal(g.snap.players.length, 12); assert.ok(h.match.tickN - g.snap.tick < 30, 'atrasado'); }
   gs[0].leave(); gs.shift(); ls.shift(); for (let i = 0; i < 20; i++) turn(); assert.equal(count(), 12); assert.equal(h.closed, ''); assert.equal(humans(0) + humans(1), 3);

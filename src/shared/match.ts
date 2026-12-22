@@ -9,7 +9,7 @@ import { newMove } from './move.ts';
 import { stepNade, throwNade, type Box, type NadeBody } from './nades.ts';
 import { tuned, type GameMap, type Spawn } from './maps/builder.ts';
 import { TRAIN, targetSpot, type TrainOpts } from './train.ts';
-import { MODES, type ModeDef, type ModeId } from './modes.ts';
+import { MODES, type ModeDef, type ModeId, rival } from './modes.ts';
 import {
   C4_SLOT, activeGun, activeId, bestSlot, equip, eyePos, makeGun, newPlayer, selectSlot, stepPlayer,
   type Cmd, type Gun, type PlayerState, type Shot, type StepCtx,
@@ -168,7 +168,7 @@ export class Match {
       pref: [{ guns: ['ak47', 'deagle'], nades: [], zeus: false }, { guns: ['m4a1s', 'deagle'], nades: [], zeus: false }], ping: 0, stride: 0, brain, outbox: [],
     };
     this.clients.set(id, c);
-    if (this.phase === 'wait') { if (this.mode.size === 1 || new Set([...this.clients.values()].map((o) => o.p.team)).size > 1) this.begin(); }
+    if (this.phase === 'wait') { if (this.mode.size === 1 || (this.mode.ffa ? this.clients.size : new Set([...this.clients.values()].map((o) => o.p.team)).size) > 1) this.begin(); }
     else if (!this.mode.rounds) { if (this.phase !== 'over') this.spawnDm(c); } else if (this.phase === 'freeze') this.enter(c);
     return c;
   }
@@ -181,14 +181,14 @@ export class Match {
     this.chatAt.delete(id);
     this.clients.delete(id); this.bombFor();
     if (!c.brain) this.emit({ k: 'left', name: c.p.name });
-    const left = [...this.clients.values()].filter((o) => o.p.team === c.p.team).length;
+    const rest = [...this.clients.values()], left = this.mode.ffa ? rest.length > 1 : rest.some((o) => o.p.team === c.p.team);
     if (this.mode.practice) return;
-    if (!left && this.phase !== 'over' && this.phase !== 'wait') { if (this.hold) { this.clearEnts(); this.bomb.state = 'none'; this.setPhase('wait', 0); } else this.finish(1 - c.p.team, 'left'); } else if (this.mode.rounds && this.phase === 'live') this.checkElim();
+    if (!left && this.phase !== 'over' && this.phase !== 'wait') { if (this.hold) { this.clearEnts(); this.bomb.state = 'none'; this.setPhase('wait', 0); } else this.finish(this.mode.ffa ? (rest[0]?.p.id ?? -1) : 1 - c.p.team, 'left'); } else if (this.mode.rounds && this.phase === 'live') this.checkElim();
   }
 
   /** Passa para a outra equipe; com ela cheia, um bot de lá vem para cá. No meio da rodada, volta na próxima. */
   switchTeam(id: number): boolean {
-    const c = this.clients.get(id); if (!c || this.mode.train || this.phase === 'over') return false;
+    const c = this.clients.get(id); if (!c || this.mode.train || this.mode.ffa || this.phase === 'over') return false;
     const to = 1 - c.p.team, there = [...this.clients.values()].filter((o) => o.p.team === to), bot = there.length >= this.slots[to] ? there.find((o) => o.brain) : undefined;
     if (!bot && there.length >= MAX_TEAM || !bot && !this.mode.practice && ![...this.clients.values()].some((o) => o !== c && o.p.team === c.p.team)) return false;
     if (!bot) { this.slots[to] = Math.max(this.slots[to], there.length + 1); }
@@ -306,10 +306,12 @@ export class Match {
     const p = c.p;
     if (this.mode.train && c.brain) { this.spawnTarget(c); return; }
     if (this.mode.practice && !c.brain) { this.outfit(c); p.noclip = false; this.place(c, this.seat(this.side(p.team), c)); p.slot = bestSlot(p); p.nade = ''; equip(p); return; }
-    const near = [...this.clients.values()].filter((o) => o !== c && o.p.alive), foes = near.filter((o) => o.p.team !== p.team);
-    let best = this.map.dmSpawns[0], bs = -Infinity;
-    for (const s of this.map.dmSpawns) {
-      let sc = this.rand() * 12;
+    const near = [...this.clients.values()].filter((o) => o !== c && o.p.alive), foes = near.filter((o) => rival(this.mode, o.p, p));
+    // em equipe, nasce na ponta do próprio time; com o inimigo lá dentro, em qualquer outro lugar
+    const home = this.mode.id === 'tdm' ? this.map.spawns[this.side(p.team)] : [], all = home.length ? [...home, ...this.map.dmSpawns] : this.map.dmSpawns;
+    let best = all[0], bs = -Infinity;
+    for (const [i, s] of all.entries()) {
+      let sc = this.rand() * 12 + (i < home.length ? 45 : 0);
       if (near.some((o) => dist2d(s, o.p.pos) < 2)) sc -= 500;
       for (const f of foes) {
         sc += Math.min(30, dist2d(s, f.p.pos));
@@ -499,7 +501,7 @@ export class Match {
   }
 
   private foes(c: Client): Client[] {
-    return [...this.clients.values()].filter((o) => o !== c && o.p.alive && o.p.team !== c.p.team);
+    return [...this.clients.values()].filter((o) => o !== c && o.p.alive && rival(this.mode, o.p, c.p));
   }
 
   private fire(c: Client, s: Shot, rt: number): void {
@@ -573,7 +575,7 @@ export class Match {
       if (this.mode.rounds && a.p.team !== p.team) this.pay(a.p, wp?.reward ?? 300);
       if (this.mode.bomb && this.phase === 'live' && this.side(p.team) === 0) for (const c of this.clients.values()) if (c.p.team !== p.team) this.pay(c.p, ECO.team);
       if (this.mode.dm) {
-        if (this.phase === 'live') this.score[a.p.team]++;
+        if (this.phase === 'live') { if (this.mode.ffa) this.score[0] = Math.max(this.score[0], a.p.kills); else if (++this.score[a.p.team] * 2 >= this.target && this.mode.id === 'tdm' && !this.sides[0]) { this.sides = [1, 0]; this.emit({ k: 'half' }); } }
         a.p.hp = Math.min(100, a.p.hp + 50); a.p.armor = 100; a.p.helmet = true;
         if (!this.mode.train) this.refill(a.p);
       }
@@ -588,7 +590,7 @@ export class Match {
     if (!this.mode.rounds) {
       v.respawnAt = this.time + this.mode.respawn;
       if (this.mode.ladder) for (const t of [0, 1]) this.score[t] = Math.max(0, ...[...this.clients.values()].filter((c) => c.p.team === t).map((c) => c.p.level));
-      if (this.mode.dm) for (const t of [0, 1]) if (this.score[t] >= this.target && this.phase === 'live') this.finish(t, 'target');
+      if (this.mode.ffa) { if (a && a.p.kills >= this.target && this.phase === 'live') this.finish(a.p.id, 'target'); } else if (this.mode.dm) for (const t of [0, 1]) if (this.score[t] >= this.target && this.phase === 'live') this.finish(t, 'target');
       return;
     }
     if (this.phase === 'live') this.checkElim();
@@ -672,7 +674,7 @@ export class Match {
         if (!p.alive || Math.abs(p.pos.y - f.pos.y) > 1.2 || dist2d(p.pos, f.pos) > f.r + 0.2) continue;
         if (!this.world.clear(v3(f.pos.x, f.pos.y + 0.4, f.pos.z), v3(p.pos.x, p.pos.y + 0.5, p.pos.z))) continue;
         const own = this.clients.get(f.owner) ?? null;
-        if (own && own !== c && own.p.team === p.team) continue;
+        if (own && own !== c && !rival(this.mode, own.p, p)) continue;
         this.hurt(c, own, 8, 0, f.w, { pos: v3(p.pos.x, p.pos.y + 0.5, p.pos.z), dir: v3(0, 1, 0) });
       }
     }
@@ -730,7 +732,7 @@ export class Match {
     for (const c of this.clients.values()) {
       const p = c.p;
       if (!p.alive) continue;
-      if (own && own !== c && own.p.team === p.team) continue;
+      if (own && own !== c && !rival(this.mode, own.p, p)) continue;
       const chest = v3(p.pos.x, p.pos.y + joints(p.crouch).chest, p.pos.z), d = dist(pos, chest);
       if (d > radius) continue;
       const src = v3(pos.x, pos.y + 0.15, pos.z);
@@ -803,7 +805,7 @@ export class Match {
       frozen: this.phase === 'freeze' || this.phase === 'wait' || this.phase === 'over',
       locked: this.act?.pid === p.id,
       infiniteReserve: !this.mode.rounds, endless: this.mode.practice, noclip: this.mode.practice,
-      others: [...this.clients.values()].filter((o) => o !== c && o.p.alive && (!this.mode.dm || o.p.team !== p.team)).map((o) => o.p),
+      others: [...this.clients.values()].filter((o) => o !== c && o.p.alive && (!this.mode.dm || rival(this.mode, o.p, p))).map((o) => o.p),
       onShot: (_, s) => this.fire(c, s, cmd.rt),
       onKnife: (_, heavy, fresh) => this.knife(c, heavy, fresh, cmd.rt),
       onThrow: (_, k, str) => this.throwNade(c, k, str),
@@ -917,6 +919,7 @@ export class Match {
       this.endRound(hp[0] === hp[1] ? -1 : hp[0] > hp[1] ? 0 : 1, hp[0] === hp[1] ? 'draw' : 'time');
       return;
     }
+    if (this.mode.ffa) { const l = [...this.clients.values()].map((c) => c.p).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths), [a, b] = l; this.finish(!b || a.kills > b.kills || a.deaths < b.deaths ? a.id : -1, 'time'); return; }
     this.finish(this.score[0] === this.score[1] ? -1 : this.score[0] > this.score[1] ? 0 : 1, 'time');
   }
 
@@ -943,7 +946,7 @@ export class Match {
     const me = this.clients.get(id);
     const players: PublicPlayer[] = [];
     for (const c of this.clients.values()) {
-      const p = c.p, ally = !me || p.team === me.p.team, g = ally ? activeGun(p) : null;
+      const p = c.p, ally = !me || !rival(this.mode, p, me.p), g = ally ? activeGun(p) : null;
       players.push({
         id: p.id, name: p.name, team: p.team, bot: p.bot, alive: p.alive, pos: p.pos, vel: p.vel, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch,
         ground: p.onGround, blinded: c.blindUntil > this.time, w: activeId(p), knife: p.knife, alt: !!activeGun(p)?.alt, shots: p.shots, reloading: p.reloadEnd > 0, zoom: p.zoom, pin: p.pin, using: this.act?.pid === p.id,
