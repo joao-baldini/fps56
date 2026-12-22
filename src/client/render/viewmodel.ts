@@ -78,6 +78,7 @@ export class ViewModel {
   muzzle = new THREE.Vector3();
   private knife: KnifeRig; private held = new THREE.Group();
   private rig = new THREE.Group(); private flip = new THREE.Group(); private pivot = new THREE.Group();
+  private keypad: THREE.Group;
   private r: THREE.Group; private l: THREE.Group; private r2: THREE.Group; private lw: THREE.Group; private ls: THREE.Group;
   private gun!: WeaponModel; private twin: WeaponModel | null = null; private id = '';
   private kick = 0; private roll = 0; private shots = 0; private slideT = 9; private bobT = 0; private bobV = 0; private shift = 0; private clock = 0; private trail: { t: number; yaw: number; pitch: number }[] = []; private ads = 0; private look = 99; private wasGround = true;
@@ -88,7 +89,9 @@ export class ViewModel {
   constructor(pipe: Pipeline, team: number) {
     const c = team ? [0x415771, 0x272f36] : [0xd4b78a, 0x674535];
     this.r = grip(c[0], c[1]); this.r2 = grip(c[0], c[1], -1); this.l = new THREE.Group(); this.lw = support(c[0], c[1], 0.4); this.ls = support(c[0], c[1], 0.24); this.l.add(this.lw, this.ls);
-    this.rig.add(this.r, this.l); this.knife = new KnifeRig(c[0], c[1]); this.held.add(this.knife.root); this.flip.add(this.rig, this.held); this.pivot.add(this.flip); this.scene.add(this.pivot, this.sun, this.hemi); this.sun.position.set(-0.6, 1, 0.5); this.scene.environment = studio(pipe.renderer);
+    // Indicador estendido. Ponta da luva a (-73,-62,33) mm do pulso nesta pose.
+    this.keypad = gunHand(c[0], c[1], 1, [0.073, 0.13, -0.033], [0, Math.PI, 0.85], [1, 0.12, 0.12, 0.1], 0.18, [0.34, -0.08, 0.37]);
+    this.rig.add(this.r, this.l, this.keypad); this.knife = new KnifeRig(c[0], c[1]); this.held.add(this.knife.root); this.flip.add(this.rig, this.held); this.pivot.add(this.flip); this.scene.add(this.pivot, this.sun, this.hemi); this.sun.position.set(-0.6, 1, 0.5); this.scene.environment = studio(pipe.renderer);
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: muzzleStar(), color: 0xffffff, transparent: true, depthWrite: false })); this.scene.add(this.flash); this.video();
   }
   /** O ajuste usa a escala do CS (campo horizontal em 4:3). */
@@ -115,9 +118,9 @@ export class ViewModel {
   }
 
   /** `lead`: quanto o quadro está longe do último tick (negativo), para as animações correrem no tempo da tela e não em degraus de 1/64 s. */
-  update(p: PlayerState, dt: number, speed: number, view: View, lit: number, lead = 0): void {
+  update(p: PlayerState, dt: number, speed: number, view: View, lit: number, lead = 0, plant = -1): void {
     this.follow(view, dt); const now = p.t + lead;
-    const id = p.bomb && p.using ? 'c4' : activeId(p), w = WEAPONS[id], gunState = activeGun(p), bare = w.alt === 'silencer' && !!gunState?.alt;
+    const id = plant >= 0 ? 'c4' : activeId(p), w = WEAPONS[id], gunState = activeGun(p), bare = w.alt === 'silencer' && !!gunState?.alt;
     if (id !== this.id || (id === 'knife' && this.knife.id !== p.knife)) this.equip(id, p);
     if (p.shots !== this.shots) {
       this.shots = p.shots; this.look = 99;
@@ -175,11 +178,26 @@ export class ViewModel {
     const alt = this.shots % 2 === 1; sl.position.z = dual && !alt ? empty : zs; sl.rotation.z = 0;
     if (id === 'r8') { const c = p.cock ? clamp((now - p.cock) / 0.2, 0, 1) : 0; sl.position.set(0, -c * 0.006, c * 0.012); }
     if (w.bolt) { const k = Math.sin(cyc * Math.PI); this.r.position.set(k * 0.03, k * 0.075, -k * 0.03); } else this.r.position.set(0, 0, 0);
+    this.keypad.visible = id === 'c4' && plant >= 0;
     if (id==='c4') {
       this.l.visible=this.r.visible=true;
       this.l.position.set(-0.082,-0.018,0.05);
-      this.r.position.set(p.using?0.023:0.085,p.using?0.085+0.012*Math.sin(now*20):-0.022,p.using?-0.035:0.05);
-      this.rig.rotation.x+=0.42;
+      this.r.visible = !this.keypad.visible;
+      this.r.position.set(0.107, 0.026, 0.045);
+      this.rig.rotation.x += 0.42;
+      if (this.keypad.visible) {
+        const code = [6, 2, 7, 4, 1, 8, 5];
+        const time = clamp((plant - 0.1) / 0.73, 0, 1) * code.length;
+        const i = Math.min(Math.floor(time), code.length - 1), phase = time - i;
+        const from = code[Math.max(0, i - 1)], to = code[i];
+        const travel = smooth(clamp(phase * 2.5, 0, 1));
+        const tap = Math.sin(Math.PI * clamp((phase - 0.4) / 0.6, 0, 1)) ** 2;
+        const reach = smooth(clamp(Math.min(plant, 1 - plant) * 10, 0, 1));
+        const x = -0.026 + 0.022 * lerp(from % 3, to % 3, travel);
+        const z = -0.064 + 0.015 * lerp(Math.floor(from / 3), Math.floor(to / 3), travel);
+        this.keypad.position.set(lerp(0.12, x, reach), 0.016 * (1 - tap), lerp(0.03, z, reach));
+        this.rig.position.y += 0.025 * reach - 0.14 * smooth(clamp((plant - 0.86) / 0.14, 0, 1));
+      }
     }
     if (pump) this.l.position.z += sl.position.z;
     if (this.twin) {

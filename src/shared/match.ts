@@ -749,7 +749,7 @@ export class Match {
   // ------------------------------------------------------------------ bomba
 
   siteAt(p: Vec3): string {
-    for (const s of this.map.sites) if (p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && Math.abs(p.y - s.y) < 1) return s.name;
+    for (const s of this.map.sites) if (p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && Math.abs(p.y - s.y) < (s.tolerance ?? 1)) return s.name;
     return '';
   }
 

@@ -34,7 +34,7 @@ export abstract class Session {
   /** Uma vez por quadro; `a` é a fração do tick corrente. */
   advance(_dt: number, a: number): void { this.frac = a; }
   drain(): GameEvent[] { const q = this.queue; this.queue = []; return q; }
-  siteAt(p: Vec3): string { return this.map.sites.find((s) => p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && Math.abs(p.y - s.y) < 1)?.name ?? ''; }
+  siteAt(p: Vec3): string { return this.map.sites.find((s) => p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && Math.abs(p.y - s.y) < (s.tolerance ?? 1))?.name ?? ''; }
   smoked(a: Vec3, b: Vec3): boolean { return smoked(this.snap.zones, this.snap.m.time, a, b); }
   leave(): void { /* nada a fechar */ }
 }

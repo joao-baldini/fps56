@@ -32,7 +32,7 @@ export class Hud {
   private hit = 0; private hurt = 0; private white = 0; private hold = 0; private fade = 0.2; private msgT = 0; private from: Vec3 | null = null; private spots = new Map<number, { pos: Vec3; t: number }>(); private fpsN = 0; private fpsT = 0;
   private game: Game;
   constructor(game: Game, root: HTMLElement) {
-    this.game = game; this.root = root; root.innerHTML = '';
+    this.game = game; this.root = root; root.classList.toggle('classic', game.s.mode.bomb); root.innerHTML = '';
     const add = (n: string, h: string) => { this.el[n] = $(h); root.append(this.el[n]); };
     add('scope', '<div class="scope" hidden></div>'); add('optic', '<div class="optic" hidden><i></i></div>'); add('hurt', '<div class="hurt"></div>'); add('dir', '<div class="dir"></div>'); add('cross', `<div class="cross">${CROSS}</div>`); add('hitm', '<div class="hitm"></div>'); add('white', '<div class="white"></div>');
     add('score', '<div class="score plate"></div>'); add('radar', '<canvas class="radar"></canvas>'); add('money', '<div class="money plate"></div>'); add('vit', '<div class="vit plate"></div>'); add('ammo', '<div class="ammo plate"></div>'); add('inv', '<div class="inv"></div>'); add('feed', '<div class="feed"></div>'); add('place', '<div class="place"></div>'); add('log', '<div class="log" role="log"></div>'); add('msg', '<div class="msg" role="status"></div>'); add('hint', '<div class="hint plate" hidden></div>'); add('who', '<div class="who"></div>'); add('spec', '<div class="spec plate" hidden></div>'); add('fps', '<div class="fps"></div>');
@@ -83,14 +83,15 @@ export class Hud {
         const cards = roster.map(q=>{
           const initials=esc(Array.from(q.name.trim()).slice(0,2).join('').toUpperCase());
           return '<span class="portrait'+(q.alive?'':' dead')+(q.id===p.id?' self':'')+'">'+
-            (q.alive?initials:'†')+(q.bomb && q.team===p.team?'<em>C4</em>':'')+'</span>';
+            (q.alive?initials:'<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5 14C0 12 0 2 10 2s10 10 5 12v4H5z M4 9a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M11 9a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M10 12l-1.5 2h3z"/></svg>')+(q.bomb && q.team===p.team?'<em>C4</em>':'')+'</span>';
         }).join('');
-        return '<div class="wing '+(side?'defenders':'attackers')+'"><b>'+m.score[team]+'</b>'+
+        return '<div class="wing '+(side?'defenders':'attackers')+'">'+
           '<div class="roster">'+cards+'</div><small>'+(side?'CT':'TR')+' · '+roster.filter(q=>q.alive).length+' vivos</small></div>';
       };
       const label=planted?'C4 · '+esc(m.bomb.site):wait?'Aguardando':m.phase==='freeze'?'Compra':'R '+m.round;
       this.set('score',wing(1)+'<div class="clock'+(planted || left<=10?' urgent':'')+'">'+clock+
-        '<small>'+label+'</small></div>'+wing(0));
+        '<div class="points"><b>'+m.score[m.sides.indexOf(1)]+'</b><b>'+m.score[m.sides.indexOf(0)]+'</b></div>'+
+        (planted || wait || m.phase==='freeze'?'<small>'+label+'</small>':'')+'</div>'+wing(0));
     }
     else if (G.s.mode.ffa) {
       // cada um por si: a sua conta, o relógio e o melhor dos outros
@@ -99,7 +100,12 @@ export class Hud {
     }
     else this.set('score', `<div class="big t${p.team}">${m.score[p.team]}${up(p.team)}</div><div class="t ${!wait && (left < 10 || planted) ? 'low' : ''}">${clock}<small>${planted ? 'bomba' : wait ? 'esperando' : m.phase === 'freeze' ? 'compra' : `até ${m.target}`}</small></div><div class="big t${foe}">${m.score[foe]}${up(foe)}</div>`);
     this.el.money.hidden = !G.s.mode.practice && (m.free || !G.s.mode.rounds); this.set('money', G.s.mode.practice ? '$ ∞' : `$${p.money}`);
-    this.set('vit', `<span><span class="big ${v.hp < 30 ? 'low' : ''}">${v.hp}</span> <small>vida</small></span><span><span class="big">${v.armor}</span> <small>colete${v.helmet ? ' + capacete' : ''}</small></span>`);
+    if (G.s.mode.bomb) {
+      const meter = (n:number, title:string, path:string) =>
+        `<span class="meter ${n<30 && title==='Vida'?'low':''}" aria-label="${title} ${n}"><svg viewBox="0 0 24 24"><path fill="currentColor" d="${path}"/></svg>${n}<i><b style="width:${Math.max(0,Math.min(100,n))}%"></b></i></span>`;
+      this.set('vit', meter(v.hp,'Vida','M9 2h6v7h7v6h-7v7H9v-7H2V9h7z') +
+        meter(v.armor,v.helmet?'Colete e capacete':'Colete',v.helmet?'M2 13Q2 2 12 2T22 13H9v8H4v-8z':'M3 5l9-3 9 3v6q0 6-9 11-9-5-9-11z'));
+    } else this.set('vit', `<span><span class="big ${v.hp < 30 ? 'low' : ''}">${v.hp}</span> <small>vida</small></span><span><span class="big">${v.armor}</span> <small>colete${v.helmet ? ' + capacete' : ''}</small></span>`);
     this.set('ammo', `<small>${esc(w.name)}${v.reloadEnd ? ', recarregando' : gun?.alt ? (w.alt === 'burst' ? ', rajada' : ', sem silenciador') : ''}</small><br>${gun ? `<span class="big">${G.s.mode.practice ? '∞' : gun.mag}</span>${G.s.mode.practice ? '' : ` <span class="res">/ ${G.s.mode.rounds ? gun.res : '∞'}</span>`}` : w.cls === 'nade' && v.nade ? `<span class="big">${G.s.mode.practice ? '∞' : v.nades[v.nade]}</span>` : v.slot === 5 ? '<span class="big">1</span>' : '<span class="big">–</span>'}`);
     const tag = (a: string) => keyName(keysOf(a).find(Boolean) ?? ''), id = activeId(p), it = (k: string, i: string, on: boolean, n = 1) => `<div class="plate ${on ? 'on' : ''}">${n > 1 ? n + '×' : ''}<img src="${i === 'knife' ? this.pic(v.knife) : G.icons[i]}" alt="${esc(WEAPONS[i]?.name ?? 'Bomba')}"> ${k}</div>`;
     this.set('inv', (v.guns[0] ? it(tag('slot1'), v.guns[0].id, v.slot === 1) : '') + (v.guns[1] ? it(tag('slot2'), v.guns[1].id, v.slot === 2) : '') + it(tag('slot3'), 'knife', v.slot === 3) + (v.zeus ? it(tag('slot3'), 'zeus', v.slot === 5) : '') + NADES.filter((n) => v.nades[n]).map((n) => it(tag('slot4'), n, id === n, v.nades[n])).join('') + (v.bomb ? it(tag('slot5'), 'c4', v.slot === C4_SLOT) : ''));

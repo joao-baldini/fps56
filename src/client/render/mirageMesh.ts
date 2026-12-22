@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MatId } from '../../shared/materials.ts';
-import { VISTA } from '../../shared/maps/mirage.ts';
+import { VISTA, levelStreets } from '../../shared/maps/mirage.ts';
 import { outside } from '../../shared/maps/shell.ts';
 import { meshData } from '../shell.ts';
 import { tileSize } from './textures.ts';
@@ -99,6 +99,7 @@ function decode(data:ArrayBuffer):Batch[] {
   };
 
   const bins=new Map<MatId,number[]>(), col=new THREE.Color();
+  levelStreets(p);
   const read=(i:number)=>[p[i*3]/4,-p[i*3+1]/4,p[i*3+2]/4];
   const U=.0254, emit=(mat:MatId,n:number[],tint:number,poly:number[][])=>{
     let out=bins.get(mat);if(!out)bins.set(mat,out=[]);

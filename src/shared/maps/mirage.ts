@@ -76,6 +76,13 @@ export function mirage(day:Theme):GameMap {
   const theme:Theme={...day,sunDir:v3(-.46,.8,.4),sun:0xfff4e2,sunI:4,sky:0xc2dbfa,ground:0xf2eee6,ambI:1.5,
     zenith:0x0a4fc4,horizon:0x8ec9f5,haze:0xfff0d2,fog:0xa9d3f3,fogNear:70,fogFar:380,clouds:0,sea:-14};
   const b=new MapBuilder(), plan:Floor[]=[];
+  // Piso contínuo sob o banco do Forest e sob a plataforma do B. Não interfere nos tiros.
+  const slab = (x0:number,x1:number,y0:number,y1:number,h:number) => {
+    const a=p(x0,y1,h-32), c=p(x1,y0,h);
+    b.box(a.x,a.y,a.z,c.x,c.y,c.z,{visible:false,shot:false,mat:'lages'});
+  };
+  slab(-2650,-2230,74,520,-168);
+  slab(-2224,-1876,78,454,-160);
   fences(b); b.solids.push(...vila());
   // Rampa invisível rente aos bicos dos degraus na escada da TV, íngreme demais para subir aos saltinhos.
   b.ramp(p(716,682).x,p(716,682).z,p(884,580).x,p(884,580).z,p(0,0,-248).y,p(0,0,-136).y,'x-',{visible:false,shot:false});
@@ -90,10 +97,20 @@ export function mirage(day:Theme):GameMap {
   const T=[[1150,-200,-160],[1250,-240,-160],[1300,-130,-168],[1170,-320,-160],[1290,-380,-168],[1200,-100,-160],[1150,-420,-160],[1300,-280,-168]].map(([x,y,z])=>({...p(x,y,z),yaw:2.45}));
   const C=[[-1650,-1850],[-1700,-1900],[-1600,-1770],[-1740,-1770],[-1550,-1880],[-1750,-1840],[-1600,-1920],[-1570,-2000]].map(([x,y],i)=>({...p(x,y,i===7?-256:-264),yaw:-0.4}));
   const area=(x:number,y:number,w:number,d:number)=>({x0:p(x-w/2,y).x,x1:p(x+w/2,y).x,z0:p(x,y+d/2).z,z1:p(x,y-d/2).z});
-  const places=([['A',-500,-2040,850,830],['B',-1900,50,800,930],['Janela',-1180,-810,230,540],
+  const places=([['A',-500,-2040,850,830],['Forest',-2450,290,350,390],['B',-1900,50,800,930],['Janela',-1180,-810,230,540],
     ['Conector',-670,-1140,300,540],['Palácio',410,-2130,1000,480],['Caverna',220,-1520,640,340],
     ['Apartamentos',-1500,760,1200,240],['Varanda',-1100,80,600,500],['Mercado',-1870,-780,740,560],
     ['Topo do meio',270,-630,430,600],['Meio',-500,-620,1220,600],['Jungle',-1100,-1450,490,300],
     ['Base TR',1240,-180,400,820],['Base CT',-1700,-1800,520,780]] as const).map(([name,x,y,w,d])=>({name,...area(x,y,w,d)}));
-  return {id:'mirage',name:'Santorini',kind:'bomba',stage:{...p(-1650,-1850,-265),yaw:1.62},blurb:'Domine o meio e divida a defesa pelo conector ou pela varanda.',place:'Vila branca nas ilhas gregas',theme,solids:b.solids,props:b.props,ladders:b.ladders,plan:{floors:plan,from:b.solids.length},shell:true,bounds:BOUNDS,spawns:[T,C],bombSpawns:[T,C],dmSpawns:[...T,...C],play,places,sites:[{name:'A',...area(-445,-2202,360,280),y:p(0,0,-180).y},{name:'B',...area(-2050,268,360,390),y:p(0,0,-160).y}],painted:true,crawl:[p(-1410,-976),p(-1250,-976)],drops:[[point(-2050,750,-48),point(-2150,750,-128)],[point(-2000,690,-48),point(-2000,575,-168)],[point(-30,-1940,-40),point(-138,-1940,-168)]]};
+  return {id:'mirage',name:'Santorini',kind:'bomba',stage:{...p(-1650,-1850,-265),yaw:1.62},blurb:'Domine o meio e divida a defesa pelo conector ou pela varanda.',place:'Vila branca nas ilhas gregas',theme,solids:b.solids,props:b.props,ladders:b.ladders,plan:{floors:plan,from:b.solids.length},shell:true,bounds:BOUNDS,spawns:[T,C],bombSpawns:[T,C],dmSpawns:[...T,...C],play,places,sites:[{name:'A',...area(-445,-2202,360,280),y:p(0,0,-180).y},{name:'B',tolerance:0.27,...area(-2050,264,348,372),y:p(0,0,-160).y}],painted:true,crawl:[p(-1410,-976),p(-1250,-976)],drops:[[point(-2050,750,-48),point(-2150,750,-128)],[point(-2000,690,-48),point(-2000,575,-168)],[point(-30,-1940,-40),point(-138,-1940,-168)]]};
+}
+
+// A malha detalhada e a colisão usam as mesmas cotas, inclusive nas emendas.
+export function levelStreets(vertices:Int16Array):void {
+  for(let i=0;i<vertices.length;i+=3){
+    const x=vertices[i]/4, y=-vertices[i+1]/4, h=vertices[i+2]/4;
+    if(x < -1500 && y > -460 && y < 530 && Math.abs(h+168)<=4) vertices[i+2]=-168*4;
+    else if(x > -2250 && x < -1850 && y > 60 && y < 470 && Math.abs(h+160)<=2) vertices[i+2]=-160*4;
+    else if(Math.abs(h+168)<=1.5) vertices[i+2]=-168*4;
+  }
 }

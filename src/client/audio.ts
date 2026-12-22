@@ -46,8 +46,25 @@ export class Sound {
     });
     this.play(b, (quiet ? 0.32 : 0.62) * (at ? 1.5 : 1), at, { rate: 0.97 + Math.random() * 0.06, muffled, ref: quiet ? 4 : 11 });
   }
-  step(m: StepSound, at?: Vec3, muffled = false): void {
+  step(m: StepSound, at?: Vec3, muffled = false, soft = false): void {
     if (!this.ctx) return;
+    if (soft) {
+      // Sola no piso empoeirado. Sem ressonância de metal nem pico no ataque.
+      const take = Math.floor(Math.random() * 7);
+      const toe = 0.049 + take * 0.003, sr = this.ctx.sampleRate;
+      const cutoff = (hz: number) => 1 - Math.exp(-2 * Math.PI * hz / sr);
+      const low = cutoff(80), mid = cutoff(360), high = cutoff(m === 'sand' ? 950 : 1650);
+      let bass = 0, body = 0, grit = 0;
+      const b = this.make('dust-' + m + take, 0.25, (t, n) => {
+        bass += (n - bass) * low; body += (n - body) * mid; grit += (n - grit) * high;
+        const u = Math.max(0, t - toe);
+        const heel = (1 - Math.exp(-t * 210)) * Math.exp(-t * 26);
+        const roll = (1 - Math.exp(-u * 110)) * Math.exp(-u * 21);
+        return (body - bass) * (2.5 * heel + 1.35 * roll) + (grit - body) * (0.27 * heel + 0.58 * roll);
+      });
+      this.play(b, at ? 0.62 : 0.17, at, { rate: 0.9 + Math.random() * 0.15, muffled, ref: 3 });
+      return;
+    }
     // Impacto do calcanhar, contato da sola e atrito. Quatro amostras por piso.
     const [weight,grain,decay] = {
       stone:[0.85,0.58,28], metal:[0.72,0.75,24], wood:[1,0.42,23],

@@ -31,3 +31,20 @@ for (const id of ['duna', 'toscana', 'reator', 'prison'] as MapId[]) {
     assert.ok(map.dmSpawns.length >= 24); for (const s of map.dmSpawns) assert.ok(seconds(T[0], s) < 60, `mata-mata isolado em ${s.x},${s.z}`);
   });
 }
+
+test('Duna separa os pontos e oferece ângulos reais para os defensores',()=>{
+  const map=readyMap('duna'), world=new World(map.solids), nav=navFor(map,world);
+  const samples=map.sites.map(s=>{
+    const points:Vec3[]=[];
+    for(let x=s.x0+.1;x<s.x1;x++) for(let z=s.z0+.1;z<s.z1;z++) points.push(v3(x,s.y+1.62,z));
+    return points;
+  });
+  for(const a of samples[0]) for(const b of samples[1]) assert.ok(!world.clear(a,b));
+  const eye=(p:Vec3)=>v3(p.x,p.y+1.62,p.z);
+  for(const post of map.play!.defense!) {
+    for(const p of [...post.long,...post.cross,post.ready,post.spare,post.trail]){
+      assert.ok([...post.lane,...post.link].some(q=>world.clear(eye(p),eye(q))));
+      assert.ok(dist2d(nav.path(map.bombSpawns[1][0],p)!.at(-1)!,p)<.8);
+    }
+  }
+});

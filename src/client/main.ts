@@ -82,7 +82,9 @@ let loading = false, trouble = '';
 function drawMenu(): void {
   const on = (b: boolean) => `aria-pressed="${b}"`, mode = MODES[settings.mode as ModeId], big = total() > 2, st = setup(), vs = st.slots ? `${st.slots[0]}v${st.slots[1]}` : mode.practice ? '' : `para ${mode.size}`;
   const step = (k: 'A' | 'B', l: string, n: number) => `<div class="step"><span>${l}</span><button data-n="${k}-" aria-label="${l}: menos um" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-n="${k}+" aria-label="${l}: mais um" ${n >= MAX_TEAM ? 'disabled' : ''}>+</button></div>`;
-  menu.innerHTML = `<header><h1>RIXA</h1><button class="ghost" data-do="settings">Ajustes</button></header>
+  menu.innerHTML = `<header><h1>RIXA</h1>
+    <div class="major"><img src="${new URL('./render/furia.png', import.meta.url).href}" alt=""><span>FURIA CAMPEÃ<small>PGL Major Singapura 2026</small></span></div>
+    <button class="ghost" data-do="settings">Ajustes</button></header>
   <section><h3>Modo</h3><div class="modes">${MODE_LIST.map((m) => `<button data-mode="${m.id}" ${on(settings.mode === m.id)}><b>${m.name}</b><span>${m.blurb}</span></button>`).join('')}</div></section>
   ${mode.train ? '' : `<section><h3>Mapa</h3><div class="maps">${MAPS[mode.maps].map((i) => `<button data-map="${i}" ${on(settings.map === i)}><img src="${thumbs[i]}" alt=""><b>${getMap(i).name}</b></button>`).join('')}</div><p class="note" style="margin-top:8px">${getMap(settings.map).place}. ${getMap(settings.map).blurb}</p></section>`}
   ${st.slots ? `<section><h3>Jogadores por equipe</h3><div class="sides">${step('A', 'Sua equipe', st.slots[0])}${step('B', 'Adversários', st.slots[1])}</div></section><section><h3>Rodadas para vencer</h3><div class="seg">${ROUNDS.map((n) => `<button data-r="${n}" ${on(st.target === n)}>${n}</button>`).join('')}</div></section>` : ''}

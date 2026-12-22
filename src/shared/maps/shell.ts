@@ -4,7 +4,7 @@ import { attach, hasShell } from '../world.ts';
 import { CLIP, SHOT, TriMesh } from '../trimesh.ts';
 import type { GameMap } from './builder.ts';
 import { fitPack } from './pacote.ts';
-import { VISTA } from './mirage.ts';
+import { VISTA, levelStreets } from './mirage.ts';
 
 /** Malha original: vértices em 1/4 de unidade Source; o material (+1) ocupa o byte alto do primeiro índice. */
 export interface Raw { p: Int16Array; idx: Uint32Array; ni: number }
@@ -39,6 +39,7 @@ const BUILT = new Set([0, 3, 13, 16, 17, 18, 19]);
 export function fit(map: GameMap, data: ArrayBuffer): void {
   if (hasShell(map.solids)) return; if (map.id !== 'mirage') return fitPack(map, data);
   const { p, idx, ni } = openRaw(data), n = p.length / 3, up = new Int32Array(n * 2), own = new Uint8Array(n), more = new Map<number, number>(); let top = n;
+  levelStreets(p);
   for (let i = 0; i < up.length; i++) up[i] = i;
   // vértice usado por dois materiais vira dois: cada material é uma peça à parte
   const slot = (v: number, id: number): number => { if (!own[v]) own[v] = id + 1; if (own[v] === id + 1) return v; const k = v * 32 + id; let q = more.get(k); if (q === undefined) more.set(k, (q = top++)); return q; };

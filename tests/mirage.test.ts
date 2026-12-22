@@ -122,7 +122,7 @@ test('Telhados e muretas fora do mapa não seguram ninguém; A e B ficam entre a
   // beiradas alcançáveis aos pulos no original sem bloqueio: o corpo não entra em cima delas
   assert.ok(map.solids.length>800);
   const m=new Match({map,world,mode:'bomba'}), at=(x:number,y:number,h:number)=>m.siteAt(point(x,y,h));
-  assert.equal(at(-445,-2202,-180),'A');assert.equal(at(-2050,268,-160),'B');
+  assert.equal(at(-445,-2202,-180),'A');assert.equal(at(-2050,268,-160),'B');assert.equal(at(-2050,268,-130),'');
   for(const [x,y] of [[-445,-1980],[-700,-2200],[-200,-2200]])assert.equal(at(x,y,-176),'');
   for(const [x,y] of [[-2050,0],[-2300,268],[-1800,268],[-2050,540]])assert.equal(at(x,y,-160),'');
 });
@@ -149,4 +149,17 @@ test('Balcão do mercado, banco da rua e caixas dos bombs dão para pular e subi
   }
   // rua do CT: por cima do banco, sem parede no ar
   const w=leap(-1695,-1010,-225,-1695,-1230,10,200); assert.ok(Math.min(...w.map(q=>q[1]))<-1150,`banco: ${w.at(-1)}`);
+});
+
+test('Santorini mantém o Forest e a área de plant B sobre piso sólido',()=>{
+  for(const [x0,x1,y0,y1,h] of [[-2610,-2250,100,500,-168],[-2200,-1900,100,435,-160]]){
+    let checked=0;
+    for(let x=x0;x<=x1;x+=16) for(let y=y0;y<=y1;y+=16){
+      const hit=world.sweep(point(x,y,h+50),point(x,y,h-200),.4064,.9144,.4064);
+      if(hit.startSolid)continue;
+      assert.ok(hit.pos.y-.9144>=point(x,y,h).y-.01);
+      checked++;
+    }
+    assert.ok(checked>100);
+  }
 });

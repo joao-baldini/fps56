@@ -109,7 +109,7 @@ export class VillaPlan {
       }
       // A fumaça demora a assentar. A luz sai depois, enquanto os primeiros cruzam o portão.
       const delay=[0,0.8,1.55,0.12,0][i];
-      const fire=isMid && site===0 && this.play.palace ? s.hold[1] : s.fire;
+      const fire=isMid ? s.splitFire ?? (site===0 && this.play.palace ? s.hold[1] : s.fire) : s.fire;
       const util = i===0 ? {smoke:s.smoke} : i===1 ? {fire} : i===2 ? {flash:s.flash} :
         i===3 ? {smoke:s.cut} : {};
       if (age < 2.85 + (isMid ? 0.65 : 0) + (c===carrier ? 1.25 : 0)) {

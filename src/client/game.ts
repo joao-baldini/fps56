@@ -203,7 +203,10 @@ export class Game {
       this.vm = this.uniforms[side] ??= new ViewModel(this.pipe,side);
       this.vm.video();
     }
-    this.vm.update(v, dt, v.noclip ? 0 : len2d(v.vel), { yaw: this.yaw, pitch: this.pitch }, this.lit, this.eyes ? 0 : (a - 1) * DT);
+    const act = m.act;
+    const plant = act?.type === 'plant' && act.pid === v.id && v.alive && v.using && v.bomb && v.onGround && S.siteAt(v.pos)
+      ? clamp((m.time - act.start) / (act.end - act.start), 0, 1) : -1;
+    this.vm.update(v, dt, v.noclip ? 0 : len2d(v.vel), { yaw: this.yaw, pitch: this.pitch }, this.lit, this.eyes ? 0 : (a - 1) * DT, plant);
     const show = this.inside && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
     this.pipe.render(this.scene, this.cam, show ? this.vm : null); this.hud.update(dt);
   }
@@ -257,7 +260,7 @@ export class Game {
   }
   private foot(at: Vec3, far: boolean): void {
     const h = this.s.world.ray(v3(at.x, at.y + 0.3, at.z), v3(0, -1, 0), 1)[0], m = h ? MATS[h.brush.mat].step : 'stone';
-    sound.step(m, far ? at : undefined, far && this.muffled(v3(at.x, at.y + 1, at.z)));
+    sound.step(m, far ? at : undefined, far && this.muffled(v3(at.x, at.y + 1, at.z)), this.s.map.id === 'mirage');
   }
   dispose(): void {
     this.done = true; this.s.leave(); this.train?.dispose();

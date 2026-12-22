@@ -23,7 +23,7 @@ export interface Theme {
 }
 
 export interface Spawn { x: number; y: number; z: number; yaw: number }
-export interface Site { name: 'A' | 'B'; x0: number; z0: number; x1: number; z1: number; y: number }
+export interface Site { tolerance?: number; name: 'A' | 'B'; x0: number; z0: number; x1: number; z1: number; y: number }
 
 /** Piso de um trecho, para o radar mostrar onde se anda e a altura de cada lugar. */
 export interface Floor { x0: number; z0: number; x1: number; z1: number; y: number; roof?: boolean; /** Objeto em cima do piso: 1 baixo, 2 alto. */ block?: number }
@@ -36,7 +36,7 @@ export interface Court {
   /** Entrada principal, a segunda entrada e, quando há, uma terceira que a defesa também confere. */ entry: Vec3; short: Vec3; third?: Vec3;
   /** Espera antes de entrar: 5 da entrada principal, o último com a bomba, e 3 da divisão. */ line: Vec3[]; balcony: Vec3[];
   plant: Vec3;
-  /** Fumaça na volta da defesa, segunda fumaça, fogo no canto de quem segura e luz. */ smoke: Vec3; cut: Vec3; fire: Vec3; flash: Vec3;
+  /** Fumaça na volta da defesa, segunda fumaça, fogo no canto de quem segura e luz. */ smoke: Vec3; cut: Vec3; fire: Vec3; splitFire?: Vec3; flash: Vec3;
   /** Cantos a limpar, 6 postos da defesa (0 e 4 vigiam a entrada, 1 e 3 a segunda), pós-plante e retomada. */ clear: Vec3[]; hold: Vec3[]; after: Vec3[]; recover: Vec3[];
 }
 /** Jogadas de um mapa: ponto A, ponto B e os postos do meio. */
