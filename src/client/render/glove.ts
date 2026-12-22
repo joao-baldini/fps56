@@ -124,15 +124,16 @@ function sculpt(cell: number): THREE.BufferGeometry {
 /** Rugosidade por vértice e trama miúda: tecido fosco, couro macio, nós polidos. */
 const SKINMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
 SKINMAT.onBeforeCompile = (s) => {
-  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float gloss;attribute float zone;varying float vGloss;varying float vZone;varying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss=gloss;vZone=zone;vObj=position;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-    varying float vGloss;varying float vZone;varying vec3 vObj;
+  s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+    // o desgaste do couro é calculado por vértice, que pesa bem menos que por pixel
+    attribute float gloss;attribute float zone;varying float vGloss;varying float vZone;varying float vWorn;varying vec3 vObj;
     float lh(vec3 p){return fract(sin(dot(p,vec3(41.3,289.1,97.7)))*43758.5);}
-    float ln(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x),mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x),f.y),mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x),mix(lh(i+vec3(0,1,1)),lh(i+1.),f.x),f.y),f.z);}
-    float weave(){vec3 q=vObj*3600.;float k=clamp(1.5-length(fwidth(q))*.5,0.,1.);return sin(q.y+q.z)*sin(q.y-q.z+q.x)*k*smoothstep(.62,.8,vGloss);}
-    float worn(){return ln(vObj*170.)*.6+ln(vObj*520.)*.4;}`)
+    float ln(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x),mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x),f.y),mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x),mix(lh(i+vec3(0,1,1)),lh(i+1.),f.x),f.y),f.z);}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss=gloss;vZone=zone;vObj=position;vWorn=ln(position*170.)*.6+ln(position*520.)*.4;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+    varying float vGloss;varying float vZone;varying float vWorn;varying vec3 vObj;
+    float weave(){vec3 q=vObj*3600.;float k=clamp(1.5-length(fwidth(q))*.5,0.,1.);return sin(q.y+q.z)*sin(q.y-q.z+q.x)*k*smoothstep(.62,.8,vGloss);}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
-    float wv=weave(),wo=worn();diffuseColor.rgb*=(1.+wv*.35)*(.72+wo*.56);
+    float wv=weave(),wo=vWorn;diffuseColor.rgb*=(1.+wv*.35)*(.72+wo*.56);
     // vivo costurado entre o escudo dos nós e o dorso, e as duas costuras da tira do pulso
     float ed=vObj.y-.0065-vObj.z*vObj.z*5.,aw=fwidth(ed)+.00005,vivo=(1.-smoothstep(.0009,.0009+aw,abs(ed)))*step(.5,vZone),pts=smoothstep(.0,.25,sin(vObj.z*2600.));
     float cs=min(abs(ed-.0024),min(abs(vObj.y-.0502),abs(vObj.y-.0598))),cost=(1.-smoothstep(.00025,.00025+aw,cs))*step(.5,vZone)*pts;

@@ -152,7 +152,7 @@ export class Game {
     dt = Math.min(dt, 0.1); this.pump(dt);
     const S = this.s, s = S.snap, a = clamp(this.acc / DT, 0, 1), p = S.me, q = S.prevMe, m = s.m, w = activeWeapon(p), sp = len2d(p.vel);
     const jump = Math.hypot(p.pos.x - q.pos.x, p.pos.z - q.pos.z) > 1.5 ? 1 : a, P = v3(lerp(q.pos.x, p.pos.x, jump) + S.off.x, lerp(q.pos.y, p.pos.y, jump) + S.off.y, lerp(q.pos.z, p.pos.z, jump) + S.off.z);
-    const e = 1 - Math.exp(-dt * 26); this.px += (p.px * VIEW_TRACK - this.px) * e; this.py += (p.py * VIEW_TRACK - this.py) * e; this.shake *= Math.exp(-dt * 4);
+    const e = 1 - Math.exp(-dt * 26); this.px += (lerp(q.px, p.px, a) * VIEW_TRACK - this.px) * e; this.py += (lerp(q.py, p.py, a) * VIEW_TRACK - this.py) * e; this.shake *= Math.exp(-dt * 4);
     this.focus = p.pos; if (p.alive || !S.mode.rounds || m.phase === 'over') { this.watch = -1; this.deadT = 0; } else if ((this.deadT += dt) > 2.5 && !s.players.some((o) => o.id === this.watch && o.alive)) this.follow(1);
     const mate = this.watch >= 0 ? this.pup.get(this.watch)?.c.root.position : undefined;
     if (!p.alive && mate) {
@@ -178,7 +178,7 @@ export class Game {
 
     this.fx.setZones(s.zones, m.time); this.fx.update(dt);
     const d = normalize(S.map.theme.sunDir); this.lit += ((S.world.clear(eye, mad(eye, d, 40)) ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 8));
-    const k = ((1 - VIEW_TRACK) / VIEW_TRACK) * DEG; this.vm.update(p, dt, sp, { yaw: this.yaw - this.px * DEG, pitch: this.pitch + this.py * DEG, px: this.px * k, py: this.py * k }, this.lit);
+    const k = ((1 - VIEW_TRACK) / VIEW_TRACK) * DEG; this.vm.update(p, dt, sp, { yaw: this.yaw - this.px * DEG, pitch: this.pitch + this.py * DEG, px: this.px * k, py: this.py * k }, this.lit, (a - 1) * DT);
     const show = p.alive && m.phase !== 'over'; if (show) { this.vm.cam.aspect = this.cam.aspect; this.vm.cam.updateProjectionMatrix(); }
     this.pipe.render(this.scene, this.cam, show ? this.vm : null); this.hud.update(dt);
   }

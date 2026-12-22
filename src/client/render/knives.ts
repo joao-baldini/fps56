@@ -211,6 +211,7 @@ export class KnifeRig {
   constructor(sleeve: number, cuff: number) { this.r = new Fist(sleeve, cuff); this.l = new Fist(sleeve, cuff, -1); this.r.root.add(this.grip); this.l.root.add(this.grip2); this.root.add(this.r.root, this.r.arm, this.l.root, this.l.arm); }
 
   equip(id: string): void {
+    this.a?.root.removeFromParent(); // na passagem de mão a faca fica fora dos punhos
     this.id = id; this.a = knifeModel(id); this.ok = this.a.ok; const h = H[id]; this.grip.clear(); this.grip2.clear(); this.grip.add(this.a.root); this.grip.rotation.set(h.two ? -Math.PI / 2 : 0, h.rev ? Math.PI : 0, 0);
     // na pegada invertida o anel vai para o indicador
     this.grip.position.set(0, h.two ? 0.012 : 0, h.rev ? 0.022 : 0); this.b = h.two ? knifeModel(id) : null; this.grip2.rotation.copy(this.grip.rotation); this.grip2.position.copy(this.grip.position); if (this.b) this.grip2.add(this.b.root);
